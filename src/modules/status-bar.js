@@ -27,10 +27,10 @@ export function initStatusBar() {
 
   sbThemeBtn = document.createElement('button');
   sbThemeBtn.id = 'sb-theme';
-  sbThemeBtn.title = 'Theme umschalten';
+  sbThemeBtn.title = 'Thema einstellen';
   sbThemeBtn.textContent = 'Theme';
   sbThemeBtn.addEventListener('click', () => {
-    if (has('theme:cycle')) execute('theme:cycle');
+    if (has('theme:open-settings')) execute('theme:open-settings');
   });
   left.appendChild(sbThemeBtn);
 

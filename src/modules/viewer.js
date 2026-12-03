@@ -79,6 +79,11 @@ export function initViewer() {
     if (inst) await save(inst);
   });
 
+  register('viewer:save-as', async () => {
+    const inst = instances.get(activeId);
+    if (inst) await saveAs(inst);
+  });
+
   register('viewer:is-active', async () => shown);
 }
 
@@ -257,20 +262,7 @@ async function save(inst) {
     const choice = await askSaveMode(inst);
     if (!choice) return;
     if (choice === 'copy') {
-      const { save: saveDialog } = await import(/* @vite-ignore */ '@tauri-apps/plugin-dialog');
-      const ext = extOf(inst.path);
-      const target = await saveDialog({
-        defaultPath: inst.path.replace(/(\.[^./\\]+)$/, ' (Kopie)$1'),
-        filters: [{ name: ext.toUpperCase(), extensions: [ext] }],
-      });
-      if (!target) return;
-      await writeOut(inst, target);
-      inst.path = target;
-      inst.name = baseName(target);
-      inst.title.textContent = inst.name;
-      inst.title.title = target;
-      await execute('tabs:rename', inst.tabId, inst.name, target).catch(() => {});
-      await watchFile(inst);
+      if (!(await saveAs(inst, inst.path.replace(/(\.[^./\\]+)$/, ' (Kopie)$1')))) return;
     } else {
       await writeOut(inst, inst.path);
     }
@@ -278,6 +270,43 @@ async function save(inst) {
     return;
   }
   await writeOut(inst, inst.path);
+}
+
+/**
+ * Speichern unter: Ort und Namen neu waehlen. Tabellen werden im selben Format
+ * geschrieben, PDF wird als Kopie abgelegt. Danach zeigt der Tab auf die neue Datei.
+ * Gibt true zurueck, wenn gespeichert wurde.
+ */
+async function saveAs(inst, defaultPath) {
+  if (!isTauri()) { showMessage('Speichern ist nur in der Desktop-App verfuegbar.'); return false; }
+  const ext = extOf(inst.path || inst.name);
+  const { save: saveDialog } = await import(/* @vite-ignore */ '@tauri-apps/plugin-dialog');
+  const target = await saveDialog({
+    defaultPath: defaultPath || inst.path || inst.name,
+    filters: ext ? [{ name: ext.toUpperCase(), extensions: [ext] }] : [],
+  });
+  if (!target) return false;
+  if (inst.kind === 'sheet' && inst.impl) {
+    inst.impl.commitEdit();
+    if (!(await writeOut(inst, target))) return false;
+  } else {
+    try {
+      const bytes = await readBytes(inst);
+      const { writeFile } = await import(/* @vite-ignore */ '@tauri-apps/plugin-fs');
+      await writeFile(target, bytes);
+    } catch (err) {
+      showMessage('Speichern fehlgeschlagen: ' + (err?.message || err));
+      return false;
+    }
+  }
+  inst.path = target;
+  inst.name = baseName(target);
+  inst.title.textContent = inst.name;
+  inst.title.title = target;
+  inst.saveChoice = 'ok';
+  await execute('tabs:rename', inst.tabId, inst.name, target).catch(() => {});
+  await watchFile(inst);
+  return true;
 }
 
 async function writeOut(inst, path) {
@@ -291,8 +320,10 @@ async function writeOut(inst, path) {
     setDirty(inst, false);
     inst.status.textContent = 'Gespeichert';
     setTimeout(() => { if (!inst.dirty) inst.status.textContent = ''; }, 2000);
+    return true;
   } catch (err) {
     inst.status.textContent = 'Speichern fehlgeschlagen';
     showMessage('Speichern fehlgeschlagen: ' + (err?.message || err));
+    return false;
   }
 }

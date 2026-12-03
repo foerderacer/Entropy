@@ -177,6 +177,37 @@ html, body {
   margin-left: 16px;
 }
 
+/* Menue "Plugins": flache Liste (Ueberschrift + eingerueckte Eintraege)
+   oder Untermenue je Erweiterung */
+.toolbar-menu-heading {
+  padding: 6px 12px 2px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.6;
+  cursor: default;
+  white-space: nowrap;
+}
+
+.toolbar-menu-item-indent {
+  padding-left: 24px;
+}
+
+.toolbar-menu-parent {
+  position: relative;
+}
+
+.toolbar-dropdown.open .toolbar-menu.toolbar-submenu {
+  display: none;
+  top: -5px;
+  left: 100%;
+}
+
+.toolbar-dropdown.open .toolbar-menu-parent:hover > .toolbar-submenu {
+  display: block;
+}
+
 #main-area {
   display: flex;
   flex: 1;
@@ -377,7 +408,7 @@ html, body {
   border-color: var(--accent);
 }
 
-.toc-list, .file-tree {
+.toc-list {
   list-style: none;
   padding: 0;
   margin: 0;
@@ -480,36 +511,6 @@ html, body {
 
 .tab-close:hover {
   opacity: 1;
-}
-
-/* --- Dateiliste --- */
-
-.file-tree-item {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 8px;
-  font-size: 13px;
-  cursor: pointer;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.file-tree-item:hover {
-  background: var(--border);
-}
-
-.file-tree-item.active {
-  background: var(--accent);
-  color: #fff;
-}
-
-.file-tree-item .icon {
-  flex-shrink: 0;
-  width: 16px;
-  text-align: center;
-  font-size: 12px;
 }
 
 /* --- Dialogfenster (Einfuegen, Export, Hierarchie) --- */
@@ -1092,6 +1093,38 @@ html, body {
 .notebook-file button:hover { opacity: 1; }
 
 /* --- Per-Panel-Theming --- */
+/* Bereiche mit eigenem Thema (Editor, Vorschau, Notebook-Panel). theme.js setzt
+   data-theme immer auf hell oder dunkel ("System" wird dort aufgeloest). */
+
+.theme-area[data-theme="dark"] {
+  --bg: #1e1e1e;
+  --fg: #d4d4d4;
+  --bg-secondary: #252526;
+  --border: #3c3c3c;
+  --accent: #4da6ff;
+  --toolbar-bg: #2d2d2d;
+  --toolbar-border: #404040;
+  --preview-bg: #1e1e1e;
+  --code-bg: #2d2d30;
+  --checkbox-accent: #4da6ff;
+  color: var(--fg);
+  color-scheme: dark;
+}
+
+.theme-area[data-theme="light"] {
+  --bg: #ffffff;
+  --fg: #1a1a1a;
+  --bg-secondary: #f5f5f5;
+  --border: #d4d4d4;
+  --accent: #0066cc;
+  --toolbar-bg: #f0f0f0;
+  --toolbar-border: #d0d0d0;
+  --preview-bg: #ffffff;
+  --code-bg: #f6f8fa;
+  --checkbox-accent: #0066cc;
+  color: var(--fg);
+  color-scheme: light;
+}
 
 #editor-pane[data-theme="dark"] .cm-editor { background-color: #1e1e1e; }
 #editor-pane[data-theme="dark"] .cm-editor .cm-content { color: #d4d4d4; caret-color: #d4d4d4; }

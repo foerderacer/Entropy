@@ -22,10 +22,17 @@ describe('Menueaufteilung', () => {
     for (const c of [
       'file:new', 'file:new-from-template', 'file:open', 'file:save', 'file:save-as', 'export:html', 'export:pdf',
       'file:print', 'update:check', 'editor:undo', 'editor:redo', 'search:toggle', 'table:wizard', 'formula:open',
-      'footnote:insert', 'format:bold', 'format:heading-h6', 'view:cycle-mode', 'theme:cycle', 'zoom:in', 'toc:toggle',
-      'file-tree:toggle', 'history:back', 'doc:go-up', 'settings:open-window', 'notebooks:toggle', 'excel:import',
+      'footnote:insert', 'format:bold', 'format:heading-h6', 'view:cycle-mode', 'theme:open-settings', 'zoom:in', 'toc:toggle',
+      'history:back', 'doc:go-up', 'settings:open-window', 'notebooks:toggle', 'excel:import',
       'tutorial:open',
     ]) expect(all.has(c), c).toBe(true);
+  });
+
+  it('Dateiliste ist entfernt, Speichern unter steht unter Datei', () => {
+    const all = [...cmds(GLOBAL_MENUS), ...cmds(MD_MENUS)];
+    expect(all).not.toContain('file-tree:toggle');
+    expect(cmds([GLOBAL_MENUS[0]])).toContain('file:save-as');
+    expect(cmds(MD_MENUS)).not.toContain('file:save-as');
   });
 
   it('erkennt Markdown-Befehle fuer die Kuerzel-Sperre', () => {
@@ -33,6 +40,6 @@ describe('Menueaufteilung', () => {
     expect(isMdOnlyCommand('export:pdf')).toBe(true);
     expect(isMdOnlyCommand('zoom:panel-in')).toBe(true);
     expect(isMdOnlyCommand('file:save')).toBe(false);
-    expect(isMdOnlyCommand('theme:cycle')).toBe(false);
+    expect(isMdOnlyCommand('theme:open-settings')).toBe(false);
   });
 });

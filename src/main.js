@@ -8,7 +8,6 @@ import { initTheme } from './modules/theme.js';
 import { initZoom } from './modules/zoom.js';
 import { initToc } from './modules/toc.js';
 import { initTabs } from './modules/tabs.js';
-import { initFileTree } from './modules/file-tree.js';
 import { initDocHierarchy } from './modules/doc-hierarchy.js';
 import { initInsertHelpers } from './modules/insert-helpers.js';
 import { initAutoSave } from './modules/auto-save.js';
@@ -103,7 +102,6 @@ async function init() {
   initZoom();
   initTabs();
   initToc();
-  initFileTree();
   initDocHierarchy();
   initInsertHelpers();
   initAutoSave();
@@ -206,6 +204,12 @@ async function init() {
       await execute('viewer:save');
       return;
     }
+    // Neue Datei ohne Speicherort: erst Ort und Namen waehlen
+    const tab = await execute('tabs:get-active');
+    if (tab && !tab.meta?.path) {
+      await execute('file:save-as');
+      return;
+    }
     await execute('auto-save:save-now');
   });
 
@@ -264,6 +268,13 @@ async function init() {
     }
   } else {
     await execute('tabs:open', 'Willkommen.md', DEMO_CONTENT, {});
+  }
+
+  // Oberflaeche ist gezeichnet: Wayland-Versuch des AppImage gilt als bestanden
+  if (window.__TAURI_INTERNALS__) {
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      window.__TAURI_INTERNALS__.invoke('display_backend_ready').catch(() => {});
+    }));
   }
 }
 

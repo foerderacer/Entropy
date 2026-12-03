@@ -1,7 +1,7 @@
 import { register, execute } from '../command-bus.js';
 import { getSetting, setSetting } from './settings.js';
 import { migrateNotebooks, addEntry, removeEntry, orderedEntries } from '../logic/notebook-model.js';
-import { baseName, fileIcon, isHiddenEntry, sortEntries, joinPath } from '../logic/file-types.js';
+import { baseName, dirName, fileIcon, isHiddenEntry, sortEntries, joinPath } from '../logic/file-types.js';
 import { showMenu, showMenuAt } from './popup-menu.js';
 import { showMessage } from './dialogs.js';
 
@@ -229,6 +229,7 @@ function showPanel() {
 
   if (side === 'left') anchor.parentNode.insertBefore(panel, anchor);
   else anchor.parentNode.insertBefore(panel, anchor.nextSibling);
+  execute('theme:apply-panels').catch(() => {});
   renderList();
 }
 
@@ -480,6 +481,8 @@ function scheduleRefresh() {
 async function openFile(path) {
   try {
     await execute('files:open', path);
+    // Ordner merken: "Neue Datei" schlaegt ihn beim ersten Speichern vor
+    setSetting('notebookLastFolder', dirName(path));
   } catch (err) {
     console.error('Datei konnte nicht geoeffnet werden:', err);
   }

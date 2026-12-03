@@ -1,6 +1,7 @@
 import { register, execute, has } from '../command-bus.js';
 import { getSetting } from './settings.js';
 import { showMessage } from './dialogs.js';
+import { baseName, extOf, joinPath } from '../logic/file-types.js';
 
 export function initNewFile() {
   register('file:new', async () => {
@@ -18,21 +19,37 @@ export function initNewFile() {
     showTemplatePicker(templates, folder);
   });
 
+  // Speichern unter: fuer jede offene Datei Ort und Namen neu waehlen.
+  // Vorgeschlagen wird der bisherige Ort, bei neuen Dateien der Ordner der
+  // zuletzt aus dem Notebook geoeffneten Datei.
   register('file:save-as', async () => {
-    if (window.__TAURI_INTERNALS__) {
-      const { save } = await import(/* @vite-ignore */ '@tauri-apps/plugin-dialog');
-      const path = await save({
-        filters: [{ name: 'Markdown', extensions: ['md', 'markdown'] }],
-      });
-      if (path) {
-        const content = await execute('editor:get-content');
-        const { writeTextFile } = await import(/* @vite-ignore */ '@tauri-apps/plugin-fs');
-        await writeTextFile(path, content);
-        const name = path.split('/').pop();
-        const tab = await execute('tabs:get-active');
-        if (tab) await execute('tabs:rename', tab.id, name, path);
-      }
+    if (!window.__TAURI_INTERNALS__) return;
+    if (await execute('viewer:is-active').catch(() => false)) {
+      await execute('viewer:save-as');
+      return;
     }
+    const tab = await execute('tabs:get-active');
+    if (!tab) return;
+    const ext = extOf(tab.name) || 'md';
+    const filters = ext === 'md' || ext === 'markdown'
+      ? [{ name: 'Markdown', extensions: ['md', 'markdown'] }]
+      : [{ name: ext.toUpperCase(), extensions: [ext] }];
+    const folder = getSetting('notebookLastFolder');
+    const defaultPath = tab.meta?.path || (folder ? joinPath(folder, tab.name) : tab.name);
+
+    const { save } = await import(/* @vite-ignore */ '@tauri-apps/plugin-dialog');
+    const path = await save({ defaultPath, filters });
+    if (!path) return;
+    try {
+      const content = await execute('editor:get-content');
+      const { writeTextFile } = await import(/* @vite-ignore */ '@tauri-apps/plugin-fs');
+      await writeTextFile(path, content);
+    } catch (err) {
+      showMessage('Speichern fehlgeschlagen: ' + (err?.message || err));
+      return;
+    }
+    await execute('tabs:rename', tab.id, baseName(path), path);
+    await execute('auto-save:mark-clean');
   });
 }
 

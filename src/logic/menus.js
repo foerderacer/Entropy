@@ -4,6 +4,23 @@
 
 const SEP = { type: 'separator' };
 
+// Menue fuer Erweiterungen, steht immer rechts neben Extras (toolbar.js).
+export const PLUGIN_MENU_LABEL = 'Plugins';
+
+/** Eintraege des Menues "Plugins". Ohne Erweiterungen bleibt es leer. */
+export function buildPluginItems(groups, style) {
+  if (style === 'submenu') {
+    return groups.map(g => ({ label: g.label, submenu: g.items }));
+  }
+  const items = [];
+  groups.forEach((g, i) => {
+    if (i > 0) items.push({ type: 'separator' });
+    items.push({ type: 'heading', label: g.label });
+    for (const it of g.items) items.push(it.type ? it : { ...it, indent: true });
+  });
+  return items;
+}
+
 export const GLOBAL_MENUS = [
   {
     label: 'Datei',
@@ -12,6 +29,7 @@ export const GLOBAL_MENUS = [
       { label: 'Neue aus Vorlage', cmd: 'file:new-from-template', shortcut: 'Strg+Shift+N' },
       { label: 'Oeffnen', cmd: 'file:open', shortcut: 'Strg+O' },
       { label: 'Speichern', cmd: 'file:save', shortcut: 'Strg+S' },
+      { label: 'Speichern unter', cmd: 'file:save-as' },
       SEP,
       { label: 'Updates pruefen', cmd: 'update:check' },
     ],
@@ -19,9 +37,8 @@ export const GLOBAL_MENUS = [
   {
     label: 'Ansicht',
     items: [
-      { label: 'Thema', cmd: 'theme:cycle', shortcut: 'Strg+Shift+T' },
+      { label: 'Thema', cmd: 'theme:open-settings', shortcut: 'Strg+Shift+T' },
       { label: 'Notebooks', cmd: 'notebooks:toggle' },
-      { label: 'Dateiliste', cmd: 'file-tree:toggle', shortcut: 'Strg+J' },
       SEP,
       { label: 'Zurueck', cmd: 'history:back', shortcut: 'Alt+Links' },
       { label: 'Vorwaerts', cmd: 'history:forward', shortcut: 'Alt+Rechts' },
@@ -105,8 +122,6 @@ export const MD_MENUS = [
   {
     label: 'Dokument',
     items: [
-      { label: 'Speichern unter', cmd: 'file:save-as' },
-      SEP,
       { label: 'Export HTML', cmd: 'export:html', shortcut: 'Strg+Shift+E' },
       { label: 'Export PDF', cmd: 'export:pdf', shortcut: 'Strg+Shift+P' },
       { label: 'Drucken', cmd: 'file:print', shortcut: 'Strg+P' },

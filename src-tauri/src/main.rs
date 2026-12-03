@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod display_backend;
 mod open_with;
 
 
@@ -27,13 +28,21 @@ fn get_startup_files() -> Vec<String> {
 }
 
 fn main() {
+    let context = tauri::generate_context!();
+    // Vor dem Start von GTK: Wayland oder X11 (nur AppImage unter Linux)
+    let version = context.package_info().version.to_string();
+    display_backend::choose(&context.config().identifier, &version);
+
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             get_startup_files,
             open_with::open_default,
             open_with::list_open_with_apps,
             open_with::open_with_app,
-            open_with::open_with_dialog
+            open_with::open_with_dialog,
+            display_backend::display_backend_ready,
+            display_backend::display_backend_info,
+            display_backend::display_backend_set_compat
         ])
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
@@ -55,6 +64,6 @@ fn main() {
                 .build()?;
             Ok(())
         })
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("Fehler beim Starten der Anwendung");
 }

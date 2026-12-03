@@ -3,9 +3,11 @@ import { register } from '../command-bus.js';
 const STORAGE_KEY = 'entropy-settings';
 
 const DEFAULTS = {
-  theme: 'system',
-  editorTheme: 'system',
-  previewTheme: 'system',
+  headerTheme: 'light',
+  notebookTheme: 'light',
+  editorTheme: 'dark',
+  previewTheme: 'dark',
+  pluginMenuStyle: 'flat',
   zoom: 100,
   autoSaveDelay: 120,
   viewMode: 'split',

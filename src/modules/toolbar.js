@@ -1,8 +1,13 @@
-import { execute, has } from '../command-bus.js';
-import { GLOBAL_MENUS, isMdOnlyCommand } from '../logic/menus.js';
+import { execute, has, register } from '../command-bus.js';
+import { GLOBAL_MENUS, PLUGIN_MENU_LABEL, buildPluginItems, isMdOnlyCommand } from '../logic/menus.js';
+import { getSetting } from './settings.js';
 import { SHORTCUTS } from './shortcuts.js';
 
 let toolbarEl;
+// Erweiterungen melden hier ihre Gruppe an. Sie
+// erscheinen nicht als eigenes Menue, sondern im Menue "Plugins" neben Extras.
+// Darstellung laut Einstellung "pluginMenuStyle": 'flat' (Ueberschrift +
+// Eintraege, Standard) oder 'submenu' (je Erweiterung ein Untermenue).
 const extraGroups = [];
 
 export function registerExtraGroup(group) {
@@ -23,6 +28,7 @@ export function unregisterExtraGroup(label) {
 
 export function initToolbar(container) {
   toolbarEl = container;
+  register('toolbar:refresh', async () => render());
   render();
   document.addEventListener('keydown', handleKeydown);
 }
@@ -64,12 +70,14 @@ async function dispatchShortcut(cmd) {
 function render() {
   toolbarEl.innerHTML = '';
 
-  const groups = GLOBAL_MENUS;
-
-  for (const group of [...groups, ...extraGroups]) {
-    const dropdown = createDropdown(group.label, group.items);
-    toolbarEl.appendChild(dropdown);
+  for (const group of GLOBAL_MENUS) {
+    toolbarEl.appendChild(createDropdown(group.label, group.items));
   }
+  toolbarEl.appendChild(createDropdown(PLUGIN_MENU_LABEL, pluginItems()));
+}
+
+function pluginItems() {
+  return buildPluginItems(extraGroups, getSetting('pluginMenuStyle'));
 }
 
 function createDropdown(label, items) {
@@ -83,7 +91,20 @@ function createDropdown(label, items) {
 
   const menu = document.createElement('div');
   menu.className = 'toolbar-menu';
+  fillMenu(menu, items);
 
+  trigger.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const wasOpen = container.classList.contains('open');
+    closeAllMenus();
+    if (!wasOpen) container.classList.add('open');
+  });
+
+  container.appendChild(menu);
+  return container;
+}
+
+function fillMenu(menu, items) {
   for (const item of items) {
     if (item.type === 'separator') {
       const sep = document.createElement('div');
@@ -92,10 +113,36 @@ function createDropdown(label, items) {
       continue;
     }
 
+    if (item.type === 'heading') {
+      const head = document.createElement('div');
+      head.className = 'toolbar-menu-heading';
+      head.textContent = item.label;
+      menu.appendChild(head);
+      continue;
+    }
+
+    if (item.submenu) {
+      const row = document.createElement('div');
+      row.className = 'toolbar-menu-item toolbar-menu-parent';
+      const labelSpan = document.createElement('span');
+      labelSpan.textContent = item.label;
+      const arrow = document.createElement('span');
+      arrow.className = 'toolbar-shortcut';
+      arrow.textContent = '▸';
+      row.append(labelSpan, arrow);
+      const sub = document.createElement('div');
+      sub.className = 'toolbar-menu toolbar-submenu';
+      fillMenu(sub, item.submenu);
+      row.appendChild(sub);
+      row.addEventListener('click', (e) => e.stopPropagation());
+      menu.appendChild(row);
+      continue;
+    }
+
     const row = document.createElement('div');
-    row.className = item.disabled
-      ? 'toolbar-menu-item toolbar-menu-item-disabled'
-      : 'toolbar-menu-item';
+    row.className = 'toolbar-menu-item'
+      + (item.disabled ? ' toolbar-menu-item-disabled' : '')
+      + (item.indent ? ' toolbar-menu-item-indent' : '');
 
     const labelSpan = document.createElement('span');
     labelSpan.textContent = item.label;
@@ -122,16 +169,6 @@ function createDropdown(label, items) {
 
     menu.appendChild(row);
   }
-
-  trigger.addEventListener('click', (e) => {
-    e.stopPropagation();
-    const wasOpen = container.classList.contains('open');
-    closeAllMenus();
-    if (!wasOpen) container.classList.add('open');
-  });
-
-  container.appendChild(menu);
-  return container;
 }
 
 function closeAllMenus() {

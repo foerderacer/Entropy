@@ -1,6 +1,7 @@
 import { register, execute, has } from '../command-bus.js';
 import { getSetting, setSetting, getAllSettings } from './settings.js';
 import { UPDATER_ACTIVE } from '../edition.js';
+import { showMessage } from './dialogs.js';
 
 // Erweiterungen koennen eigene Zeilen ins Einstellungsfenster haengen.
 // fn({ form, row, el }) baut die Zeilen und gibt optional eine async-Funktion
@@ -12,7 +13,7 @@ export function registerSettingsExtension(fn) {
 }
 
 export function initSettingsWindow() {
-  register('settings:open-window', async () => showSettingsDialog());
+  register('settings:open-window', async (section) => showSettingsDialog(section));
 }
 
 function el(tag, props, children) {
@@ -88,8 +89,12 @@ function filePicker(initialValue, extensions) {
   return { wrap, text };
 }
 
-function showSettingsDialog() {
+async function showSettingsDialog(section) {
   const s = getAllSettings();
+  // Notschalter Kompatibilitaetsmodus: nur fuer das AppImage unter Linux mit Wayland
+  const display = window.__TAURI_INTERNALS__
+    ? await window.__TAURI_INTERNALS__.invoke('display_backend_info').catch(() => null)
+    : null;
   const overlay = el('div', { cls: 'modal-overlay' });
   const modal = el('div', { cls: 'modal modal-medium' });
 
@@ -98,11 +103,25 @@ function showSettingsDialog() {
   const form = el('div', { cls: 'settings-form' });
   const themeOpts = [['system', 'System'], ['light', 'Hell'], ['dark', 'Dunkel']];
 
+  const themeLabel = el('div', { cls: 'settings-section-label', text: 'Thema' });
+  form.appendChild(themeLabel);
+
+  const hdThemeSel = select(themeOpts, s.headerTheme);
+  form.appendChild(row('Header-Thema', hdThemeSel));
+
+  const nbThemeSel = select(themeOpts, s.notebookTheme);
+  form.appendChild(row('Notebook-Thema', nbThemeSel));
+
   const edThemeSel = select(themeOpts, s.editorTheme);
   form.appendChild(row('Editor-Thema', edThemeSel));
 
   const pvThemeSel = select(themeOpts, s.previewTheme);
   form.appendChild(row('Vorschau-Thema', pvThemeSel));
+
+  form.appendChild(el('div', { cls: 'settings-section-label', text: 'Allgemein' }));
+
+  const pmSel = select([['flat', 'Flache Liste'], ['submenu', 'Untermenues']], s.pluginMenuStyle || 'flat');
+  form.appendChild(row('Plugin-Menue', pmSel));
 
   const { wrap: zoomWrap, input: zoomInput } = rangeWithValue(50, 200, 10, s.zoom);
   form.appendChild(row('Zoom (global)', zoomWrap));
@@ -144,6 +163,16 @@ function showSettingsDialog() {
     form.appendChild(row('Auto-Update', auCheck));
   }
 
+  let compatCheck = null;
+  if (display?.applicable) {
+    compatCheck = el('input', { type: 'checkbox' });
+    compatCheck.checked = !!display.compat;
+    const r = row('Kompatibilitaetsmodus', compatCheck);
+    r.title = 'Erzwingt die Anzeige ueber X11 (aktuell: ' + (display.active === 'wayland' ? 'Wayland' : 'X11')
+      + '). Wirkt nach dem Neustart.';
+    form.appendChild(r);
+  }
+
   const extSavers = extensions.map(fn => fn({ form, row, el })).filter(f => typeof f === 'function');
 
   modal.appendChild(form);
@@ -152,8 +181,20 @@ function showSettingsDialog() {
   actions.appendChild(el('button', { text: 'Abbrechen', onclick: () => overlay.remove() }));
   const saveBtn = el('button', { cls: 'primary', text: 'Speichern' });
   saveBtn.addEventListener('click', async () => {
+    setSetting('headerTheme', hdThemeSel.value);
+    setSetting('notebookTheme', nbThemeSel.value);
     setSetting('editorTheme', edThemeSel.value);
     setSetting('previewTheme', pvThemeSel.value);
+
+    if (getSetting('pluginMenuStyle') !== pmSel.value) {
+      setSetting('pluginMenuStyle', pmSel.value);
+      if (has('toolbar:refresh')) await execute('toolbar:refresh');
+    }
+
+    if (compatCheck && compatCheck.checked !== !!display.compat) {
+      await window.__TAURI_INTERNALS__.invoke('display_backend_set_compat', { on: compatCheck.checked }).catch(() => {});
+      showMessage('Der Kompatibilitaetsmodus wirkt nach dem Neustart von Entropy.');
+    }
 
     const zoom = parseInt(zoomInput.value, 10);
     if (zoom >= 50 && zoom <= 200) {
@@ -205,4 +246,8 @@ function showSettingsDialog() {
     if (e.key === 'Escape') { overlay.remove(); document.removeEventListener('keydown', esc); }
   });
   document.body.appendChild(overlay);
+  if (section === 'theme') {
+    themeLabel.scrollIntoView({ block: 'start' });
+    hdThemeSel.focus();
+  }
 }
