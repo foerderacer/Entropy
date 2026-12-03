@@ -14,10 +14,11 @@ function el(tag, cls, text) {
 }
 
 export class PdfViewer {
-  constructor(host) {
+  constructor(host, opts = {}) {
     this.host = host;
+    this.opts = opts;
     this.scale = 1;
-    this.fitWidth = true;
+    this.fitWidth = false;
     this.pages = [];
     this.query = '';
     this.matches = [];
@@ -42,11 +43,7 @@ export class PdfViewer {
     tb.append(this.pageInput, this.pageCount);
     btn('▶', 'Naechste Seite', () => this.goTo(this.currentPage() + 1));
     tb.appendChild(el('span', 'sheet-sep'));
-    btn('−', 'Verkleinern', () => this.setScale(this.scale / 1.2));
-    this.zoomLabel = el('span', 'pdf-zoom');
-    tb.appendChild(this.zoomLabel);
-    btn('+', 'Vergroessern', () => this.setScale(this.scale * 1.2));
-    btn('Breite', 'An Fensterbreite anpassen', () => { this.fitWidth = true; this.applyFit(); });
+    btn('Breite', 'Zoom des Bereichs an die Fensterbreite anpassen (Zoom: Fussleiste oder Strg+Mausrad)', () => this.fitZoom());
     tb.appendChild(el('span', 'sheet-sep'));
     this.searchInput = el('input', 'pdf-search');
     this.searchInput.placeholder = 'Im PDF suchen';
@@ -113,10 +110,25 @@ export class PdfViewer {
     if (w > 100) this.setScale(w / this.baseSize.width, true);
   }
 
+  /** "Breite": setzt den Zoom des Bereichs einmalig auf die passende Groesse (50-200 %). */
+  fitZoom() {
+    if (!this.baseSize) return;
+    const w = this.scrollEl.clientWidth - 40;
+    if (w <= 100) return;
+    this.opts.onFitZoom?.(Math.round((w / this.baseSize.width) * 100));
+  }
+
+  /** Zoom kommt vom Datei-Bereich; 100 % ist die Originalgroesse. */
+  setZoomPercent(pct, rescale = true) {
+    const scale = pct / 100;
+    if (Math.abs(scale - this.scale) < 0.001) return;
+    if (this.baseSize && rescale) this.setScale(scale);
+    else this.scale = scale;
+  }
+
   setScale(s, keepFit = false) {
     if (!keepFit) this.fitWidth = false;
     this.scale = Math.min(5, Math.max(0.25, s));
-    this.zoomLabel.textContent = Math.round(this.scale * 100) + ' %';
     const page = this.currentPage();
     for (const p of this.pages) {
       p.wrap.style.width = this.baseSize.width * this.scale + 'px';

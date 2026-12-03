@@ -107,7 +107,6 @@ async function loadXlsx(bytes) {
     }
     const view = (ws.views || [])[0];
     if (view?.state === 'frozen') sheet.frozen = { rows: view.ySplit || 0, cols: view.xSplit || 0 };
-    if (view?.zoomScale) sheet.zoom = view.zoomScale;
     if (ws.properties?.defaultRowHeight) sheet.defRowH = Math.round(ws.properties.defaultRowHeight * 4 / 3);
     if (ws.properties?.defaultColWidth) sheet.defColW = Math.round(ws.properties.defaultColWidth * 7 + 5);
     const afr = autoFilterRange(ws.autoFilter);
@@ -172,8 +171,7 @@ async function saveXlsx(wb, computeValue) {
     for (const [r, h] of Object.entries(sheet.rowHeights)) ws.getRow(+r + 1).height = h * 3 / 4;
     for (const r of sheet.hiddenRows) ws.getRow(r + 1).hidden = true;
     const { rows: fr, cols: fc } = sheet.frozen;
-    const zoom = sheet.zoom && sheet.zoom !== 100 ? { zoomScale: sheet.zoom, zoomScaleNormal: sheet.zoom } : {};
-    ws.views = fr || fc ? [{ state: 'frozen', xSplit: fc, ySplit: fr, ...zoom }] : [{ ...zoom }];
+    ws.views = fr || fc ? [{ state: 'frozen', xSplit: fc, ySplit: fr }] : [{}];
     if (sheet.filter) {
       ws.autoFilter = { from: { row: sheet.filter.row + 1, column: sheet.filter.c1 + 1 }, to: { row: sheet.filter.row + 1, column: sheet.filter.c2 + 1 } };
     } else ws.autoFilter = undefined;

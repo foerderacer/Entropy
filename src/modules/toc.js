@@ -1,36 +1,44 @@
 import { register, execute } from '../command-bus.js';
 import { extractHeadings } from '../logic/headings.js';
 import { getSetting, setSetting } from './settings.js';
+import { getActiveArea, activeTabOf, isViewerTab } from './area-registry.js';
+import { setUnit, buildUnitControls, beginTocDrag, setTocEdge, updateToggleButtons } from './dock.js';
 
-let tocPanel;
-let tocList;
-let tocFilter;
-let visible = false;
+// Inhaltsverzeichnis: andockbare Einheit (links, rechts, oben, unten). Zeigt die
+// Ueberschriften der Markdown-Datei im aktiven Bereich und aktualisiert sich bei
+// neuer Datei, Reiter- oder Bereichswechsel und geaenderten Ueberschriften.
+// Bei PDF und Tabellen blendet es sich aus und kommt zurueck, wenn es vorher an war.
 
-export function initToc() {
-  tocPanel = document.createElement('div');
-  tocPanel.id = 'toc-panel';
-  tocPanel.className = 'toc-panel side-panel';
-  updateSideClass();
+let panel = null;
+let tocList = null;
+let tocFilter = null;
+let refreshTimer = null;
 
-  if (!getSetting('tocVisible')) {
-    tocPanel.style.display = 'none';
-  } else {
-    visible = true;
-  }
+/** Soll der Nutzer-Schalter "an" gelten und ist der aktive Reiter Markdown? */
+function shouldShow() {
+  if (!getSetting('tocVisible')) return false;
+  const tab = activeTabOf(getActiveArea());
+  return !tab || !isViewerTab(tab);
+}
+
+function buildPanel() {
+  panel = document.createElement('div');
+  panel.id = 'toc-panel';
+  panel.className = 'toc-panel side-panel';
 
   const header = document.createElement('div');
   header.className = 'side-panel-header';
-
+  header.addEventListener('mousedown', (e) => {
+    if (e.target.closest('.unit-controls')) return;
+    beginTocDrag(e);
+  });
   const title = document.createElement('span');
   title.textContent = 'Inhaltsverzeichnis';
   header.appendChild(title);
-
-  const closeBtn = document.createElement('button');
-  closeBtn.textContent = '×';
-  closeBtn.className = 'side-panel-close';
-  closeBtn.addEventListener('click', () => execute('toc:toggle'));
-  header.appendChild(closeBtn);
+  header.appendChild(buildUnitControls({
+    onMove: (edge) => setTocEdge(edge),
+    onClose: () => execute('toc:toggle'),
+  }));
 
   tocFilter = document.createElement('input');
   tocFilter.type = 'text';
@@ -41,70 +49,69 @@ export function initToc() {
   tocList = document.createElement('ul');
   tocList.className = 'toc-list';
 
-  tocPanel.appendChild(header);
-  tocPanel.appendChild(tocFilter);
-  tocPanel.appendChild(tocList);
+  panel.append(header, tocFilter, tocList);
+}
 
-  insertTocPanel();
+function sync() {
+  const show = shouldShow();
+  if (show && !panel) {
+    buildPanel();
+    setUnit('toc', panel);
+    refreshToc();
+  } else if (!show && panel) {
+    panel = null;
+    tocList = null;
+    tocFilter = null;
+    setUnit('toc', null);
+  } else if (show) {
+    refreshToc();
+  }
+  updateToggleButtons();
+}
 
+function scheduleRefresh() {
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(sync, 80);
+}
+
+function currentContent() {
+  const area = getActiveArea();
+  const tab = activeTabOf(area);
+  if (!area || !tab || isViewerTab(tab)) return null;
+  return area.view.state.doc.toString();
+}
+
+function refreshToc() {
+  if (!panel) return;
+  const content = currentContent();
+  renderTocList(content == null ? [] : extractHeadings(content));
+  if (tocFilter?.value) filterList(tocFilter.value);
+}
+
+export function initToc() {
   register('toc:toggle', async () => {
-    visible = !visible;
-    tocPanel.style.display = visible ? 'flex' : 'none';
-    setSetting('tocVisible', visible);
-    if (visible) {
-      await refreshToc();
-      tocFilter.focus();
-    }
+    setSetting('tocVisible', !getSetting('tocVisible'));
+    sync();
+    if (panel) tocFilter.focus();
   });
 
-  register('toc:refresh', async () => {
-    if (visible) await refreshToc();
+  register('toc:refresh', async () => sync());
+
+  register('toc:set-side', async (side) => setTocEdge(side));
+
+  document.addEventListener('entropy:doc-changed', (e) => {
+    if (e.detail.areaId === getActiveArea()?.id) scheduleRefresh();
   });
+  document.addEventListener('entropy:tab-activated', scheduleRefresh);
+  document.addEventListener('entropy:area-active', scheduleRefresh);
+  document.addEventListener('entropy:tabs-changed', scheduleRefresh);
 
-  register('toc:set-side', async (side) => {
-    setSetting('tocSide', side);
-    updateSideClass();
-    repositionTocPanel();
-  });
-}
-
-function updateSideClass() {
-  if (!tocPanel) return;
-  const side = getSetting('tocSide') || 'right';
-  tocPanel.classList.remove('toc-left', 'toc-right');
-  tocPanel.classList.add(side === 'left' ? 'toc-left' : 'toc-right');
-}
-
-function insertTocPanel() {
-  const workspace = document.getElementById('doc-column') || document.getElementById('workspace');
-  if (!workspace) return;
-  const side = getSetting('tocSide') || 'right';
-  if (side === 'left') {
-    workspace.parentNode.insertBefore(tocPanel, workspace);
-  } else {
-    workspace.parentNode.insertBefore(tocPanel, workspace.nextSibling);
-  }
-}
-
-function repositionTocPanel() {
-  const workspace = document.getElementById('doc-column') || document.getElementById('workspace');
-  if (!workspace || !tocPanel) return;
-  tocPanel.remove();
-  const side = getSetting('tocSide') || 'right';
-  if (side === 'left') {
-    workspace.parentNode.insertBefore(tocPanel, workspace);
-  } else {
-    workspace.parentNode.insertBefore(tocPanel, workspace.nextSibling);
-  }
-}
-
-async function refreshToc() {
-  const content = await execute('editor:get-content');
-  const headings = extractHeadings(content);
-  renderTocList(headings);
+  sync();
 }
 
 function renderTocList(headings) {
+  if (!tocList) return;
+  const scrollTop = tocList.scrollTop;
   tocList.innerHTML = '';
   if (!headings.length) {
     const li = document.createElement('li');
@@ -126,9 +133,11 @@ function renderTocList(headings) {
     });
     tocList.appendChild(li);
   }
+  tocList.scrollTop = scrollTop;
 }
 
 function filterList(query) {
+  if (!tocList) return;
   const lower = query.toLowerCase();
   for (const li of tocList.children) {
     if (li.classList.contains('toc-empty')) continue;

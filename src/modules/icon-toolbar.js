@@ -1,5 +1,6 @@
 import { register, execute, has } from '../command-bus.js';
 import { getSetting, setSetting } from './settings.js';
+import { getActiveArea } from './area-registry.js';
 
 const DEFAULT_TOOLS = [
   { id: 'bold', label: 'B', title: 'Fett', cmd: 'format:bold', cls: 'it-bold' },
@@ -14,13 +15,10 @@ const DEFAULT_TOOLS = [
   { id: 'link', label: 'Lnk', title: 'Link einfuegen', cmd: 'insert:link' },
 ];
 
-let container;
 let toolOrder;
+const containers = new Set();
 
-export function initIconToolbar() {
-  container = document.getElementById('icon-toolbar');
-  if (!container) return;
-
+function loadOrder() {
   const savedOrder = getSetting('iconToolbarOrder');
   if (savedOrder && Array.isArray(savedOrder)) {
     toolOrder = savedOrder;
@@ -30,12 +28,23 @@ export function initIconToolbar() {
     toolOrder = DEFAULT_TOOLS.map(t => t.id);
   }
 
-  render();
+}
 
-  // Vom Nutzer ein-/ausgeblendet; unabhaengig davon blendet viewer.js die Leiste
-  // bei PDF- und Tabellen-Tabs aus (Klasse viewer-hidden), weil sie nur fuer Markdown gilt.
+/** Markdown-Leiste eines Datei-Bereichs (area.iconbar). */
+export function createIconToolbar(area) {
+  if (!toolOrder) loadOrder();
+  containers.add(area.iconbar);
+  area.cleanup.push(() => containers.delete(area.iconbar));
+  render(area.iconbar);
+  // Andere Module (z. B. Nummerierung) haengen hier ihre Knoepfe an.
+  document.dispatchEvent(new CustomEvent('entropy:icon-toolbar-created', { detail: { area } }));
+}
+
+export function registerIconToolbarCommands() {
+  // Vom Nutzer ein-/ausgeblendet; bei PDF und Tabellen blendet das Stylesheet die
+  // Leiste ohnehin aus (Klasse viewer-active am Bereich), weil sie nur fuer Markdown gilt.
   register('icon-toolbar:toggle', async () => {
-    container.classList.toggle('user-hidden');
+    getActiveArea()?.iconbar.classList.toggle('user-hidden');
   });
 }
 
@@ -45,7 +54,9 @@ function getOrderedTools() {
     .filter(Boolean);
 }
 
-function render() {
+function render(container) {
+  // Knoepfe anderer Module (id-lose Zusaetze) bleiben erhalten
+  const extras = [...container.querySelectorAll('[data-extra]')];
   container.innerHTML = '';
   let dragSrcId = null;
 
@@ -104,6 +115,7 @@ function render() {
 
     container.appendChild(btn);
   }
+  for (const e of extras) container.appendChild(e);
 }
 
 function reorder(srcId, targetId) {
@@ -113,5 +125,5 @@ function reorder(srcId, targetId) {
   toolOrder.splice(srcIdx, 1);
   toolOrder.splice(targetIdx, 0, srcId);
   setSetting('iconToolbarOrder', [...toolOrder]);
-  render();
+  for (const c of containers) render(c);
 }

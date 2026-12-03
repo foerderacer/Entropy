@@ -1,29 +1,29 @@
 import { register, execute } from './command-bus.js';
-import { initEditor } from './modules/editor.js';
-import { initRenderer } from './modules/renderer.js';
-import { initSyncScroll } from './modules/sync-scroll.js';
+import { initEditorCommands } from './modules/editor.js';
+import { registerPreviewCommands } from './modules/renderer.js';
+import { registerSyncScrollCommands } from './modules/sync-scroll.js';
+import { registerSplitterCommands } from './modules/splitter.js';
 import { initToolbar } from './modules/toolbar.js';
-import { initSettings } from './modules/settings.js';
+import { initSettings, getSetting, setSetting } from './modules/settings.js';
 import { initTheme } from './modules/theme.js';
 import { initZoom } from './modules/zoom.js';
 import { initToc } from './modules/toc.js';
 import { initTabs } from './modules/tabs.js';
+import { initFileSync } from './modules/file-sync.js';
 import { initDocHierarchy } from './modules/doc-hierarchy.js';
 import { initInsertHelpers } from './modules/insert-helpers.js';
-import { initAutoSave } from './modules/auto-save.js';
 import { initExportHtml } from './modules/export-html.js';
 import { initExportPdf } from './modules/export-pdf.js';
 import { initUpdater } from './modules/updater.js';
-import { initSplitter } from './modules/splitter.js';
 import { initSettingsWindow } from './modules/settings-window.js';
-import { initIconToolbar } from './modules/icon-toolbar.js';
+import { registerIconToolbarCommands } from './modules/icon-toolbar.js';
 import { initFormulaEditor } from './modules/formula-editor.js';
 import { initTableWizard } from './modules/table-wizard.js';
 import { initFlowchartWizard } from './modules/flowchart-wizard.js';
 import { initGanttWizard } from './modules/gantt-wizard.js';
 import { initFootnoteTool } from './modules/footnote-tool.js';
 import { initNotebooks } from './modules/notebooks.js';
-import { initStatusBar } from './modules/status-bar.js';
+import { registerStatusCommands } from './modules/status-bar.js';
 import { initNewFile } from './modules/new-file.js';
 import { initDragDrop } from './modules/drag-drop.js';
 import { initOutlineNumbering } from './modules/outline-numbering.js';
@@ -33,7 +33,10 @@ import { initContextMenu } from './modules/context-menu.js';
 import { initPlugins } from 'entropy:plugins';
 import { initFileOpen } from './modules/file-open.js';
 import { initViewer } from './modules/viewer.js';
-import { initMdHeader } from './modules/md-header.js';
+import { registerMdHeaderCommands } from './modules/md-header.js';
+import { registerViewCommands } from './modules/areas.js';
+import { initDock, restorePinned } from './modules/dock.js';
+import { allTabs } from './modules/area-registry.js';
 import { showMessage } from './modules/dialogs.js';
 
 const DEMO_CONTENT = `# Willkommen in Entropy
@@ -90,25 +93,35 @@ graph LR
 *Ende des Dokuments.*
 `;
 
-let currentContent = DEMO_CONTENT;
-let currentViewModeGlobal = 'split';
-
 async function init() {
-  const editorPane = document.getElementById('editor-pane');
-  const previewPane = document.getElementById('preview-pane');
   const toolbar = document.getElementById('toolbar');
   initSettings();
-  initTheme();
+  migrateOldSettings();
+
+  // Befehle, die auf den aktiven Datei-Bereich wirken
   initZoom();
+  initEditorCommands();
+  registerPreviewCommands();
+  registerSyncScrollCommands();
+  registerSplitterCommands();
+  registerStatusCommands();
+  registerMdHeaderCommands();
+  registerIconToolbarCommands();
+  registerViewCommands();
+  initViewer();
   initTabs();
+  initFileSync();
+
+  // Datei-Bereiche aufbauen (Andock-System)
+  initDock();
+
+  initTheme();
   initToc();
   initDocHierarchy();
   initInsertHelpers();
-  initAutoSave();
   initExportHtml();
   initExportPdf();
   initUpdater();
-  initSplitter();
   initSettingsWindow();
   initTableWizard();
   initFormulaEditor();
@@ -116,10 +129,7 @@ async function init() {
   initGanttWizard();
   initFootnoteTool();
   initFileOpen();
-  initViewer();
-  initMdHeader();
   initNotebooks();
-  initStatusBar();
   initNewFile();
   initDragDrop();
   initOutlineNumbering();
@@ -127,49 +137,6 @@ async function init() {
   initExcelWizard();
   initContextMenu();
   await initPlugins();
-
-  register('view:cycle-mode', async () => {
-    const modes = ['split', 'editor', 'preview'];
-    const current = await execute('view:get-mode').catch(() => 'split');
-    const next = modes[(modes.indexOf(current) + 1) % modes.length];
-    await execute('view:set-mode', next);
-    return next;
-  });
-
-  register('view:get-mode', async () => currentViewModeGlobal);
-
-  register('view:set-mode', async (mode) => {
-    const editorEl = document.getElementById('editor-pane');
-    const divider = document.getElementById('divider');
-    const previewEl = document.getElementById('preview-pane');
-
-    switch (mode) {
-      case 'editor':
-        editorEl.style.display = 'block';
-        editorEl.style.flex = '1';
-        divider.style.display = 'none';
-        previewEl.style.display = 'none';
-        break;
-      case 'preview':
-        editorEl.style.display = 'none';
-        divider.style.display = 'none';
-        previewEl.style.display = 'block';
-        previewEl.style.flex = '1';
-        break;
-      case 'split':
-      default:
-        editorEl.style.display = 'block';
-        divider.style.display = 'block';
-        previewEl.style.display = 'block';
-        applySplit('50-50');
-        break;
-    }
-    currentViewModeGlobal = mode;
-  });
-
-  register('view:set-split', async (ratio) => {
-    applySplit(ratio);
-  });
 
   register('file:open', async () => {
     if (window.__TAURI_INTERNALS__) {
@@ -240,20 +207,9 @@ async function init() {
     await execute('formula:library-open');
   });
 
-  const onCheckboxToggle = async (line, _currentChecked) => {
-    await execute('editor:toggle-checkbox', line);
-  };
-
-  initRenderer(previewPane, onCheckboxToggle);
-  const editorView = initEditor(editorPane, async (newContent) => {
-    currentContent = newContent;
-    await execute('preview:render', newContent);
-    await execute('auto-save:mark-dirty');
-    execute('status:update', newContent).catch(() => {});
-  });
-  initSyncScroll(editorView, previewPane);
   initToolbar(toolbar);
-  initIconToolbar();
+
+  await restorePinned();
 
   let startupFiles = [];
   if (window.__TAURI_INTERNALS__) {
@@ -266,7 +222,8 @@ async function init() {
         excelOnFileOpened(path).catch(() => {});
       } catch { /* nicht lesbar */ }
     }
-  } else {
+  }
+  if (allTabs().length === 0) {
     await execute('tabs:open', 'Willkommen.md', DEMO_CONTENT, {});
   }
 
@@ -278,12 +235,13 @@ async function init() {
   }
 }
 
-function applySplit(ratio) {
-  const editorEl = document.getElementById('editor-pane');
-  const previewEl = document.getElementById('preview-pane');
-  const [left, right] = ratio.split('-').map(Number);
-  editorEl.style.flex = String(left);
-  previewEl.style.flex = String(right);
+/** Einstellungen frueherer Versionen uebernehmen. */
+function migrateOldSettings() {
+  if (getSetting('dockLayout')) return;
+  const width = Number(getSetting('notebooksWidth'));
+  if (width && width !== 260) {
+    setSetting(getSetting('notebookSide') === 'right' ? 'colWidthRight' : 'colWidthLeft', width);
+  }
 }
 
 init().catch(console.error);

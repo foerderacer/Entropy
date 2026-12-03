@@ -2,6 +2,7 @@ import { execute, has, register } from '../command-bus.js';
 import { GLOBAL_MENUS, PLUGIN_MENU_LABEL, buildPluginItems, isMdOnlyCommand } from '../logic/menus.js';
 import { getSetting } from './settings.js';
 import { SHORTCUTS } from './shortcuts.js';
+import { getActiveArea } from './area-registry.js';
 
 let toolbarEl;
 // Erweiterungen melden hier ihre Gruppe an. Sie
@@ -44,7 +45,7 @@ function handleKeydown(e) {
     if (!sc.alt && e.altKey) continue;
 
     // Markdown-Kuerzel wirken nur, wenn ein Markdown-Tab aktiv ist
-    if (isMdOnlyCommand(sc.cmd) && document.getElementById('viewer-pane')?.style.display === 'flex') return;
+    if (isMdOnlyCommand(sc.cmd) && getActiveArea()?.viewerShown) return;
     e.preventDefault();
     dispatchShortcut(sc.cmd);
     return;
@@ -58,7 +59,7 @@ async function dispatchShortcut(cmd) {
     const activeIdx = tabs.findIndex(t => t.active);
     const dir = cmd === 'cycle-tab-forward' ? 1 : -1;
     const next = tabs[(activeIdx + dir + tabs.length) % tabs.length];
-    await execute('tabs:open', next.name, null, next.meta);
+    await execute('tabs:activate', next.id);
   } else if (cmd === 'close-active-tab') {
     const tab = await execute('tabs:get-active');
     if (tab) await execute('tabs:close', tab.id);

@@ -284,8 +284,7 @@ export function initInsertHelpers() {
   });
 
   document.addEventListener('paste', async (e) => {
-    const editorPane = document.getElementById('editor-pane');
-    if (!editorPane?.contains(e.target)) return;
+    if (!e.target.closest?.('.editor-pane')) return;
     const files = Array.from(e.clipboardData?.files || []);
     const imgFile = files.find(f => f.type.startsWith('image/'));
     if (!imgFile) return;

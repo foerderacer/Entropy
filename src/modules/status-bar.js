@@ -1,109 +1,80 @@
 import { register, execute, has } from '../command-bus.js';
-import { getSetting } from './settings.js';
+import { getActiveArea } from './area-registry.js';
+import { stepZoom } from '../logic/zoom-model.js';
+import { computeStats } from '../logic/stats.js';
 
-let sbZoomBtn;
-let sbThemeBtn;
-let sbSplitBtn;
-let sbTocBtn;
-let sbOutlineBtn;
-let sbLines;
-let sbWords;
-let sbChars;
+// Fussleiste eines Datei-Bereichs: Zoom, Thema, Ansichtsmodus, Inhaltsverzeichnis,
+// Nummerierung und die Zaehler der Datei. Die Markdown-Teile blendet das
+// Stylesheet bei PDF und Tabellen aus (Klasse foot-md).
 
-export function initStatusBar() {
-  const bar = document.getElementById('status-bar');
-  if (!bar) return;
+const MODE_LABELS = { editor: 'Nur Text', preview: 'Nur Vorschau', split: 'Geteilt' };
+
+function button(cls, text, title, onClick) {
+  const b = document.createElement('button');
+  b.className = cls;
+  b.textContent = text;
+  b.title = title;
+  b.addEventListener('click', onClick);
+  return b;
+}
+
+export function createFooter(area) {
+  const bar = area.foot;
 
   const left = document.createElement('div');
   left.className = 'status-left';
 
-  sbZoomBtn = document.createElement('button');
-  sbZoomBtn.id = 'sb-zoom';
-  sbZoomBtn.title = 'Zoom';
-  sbZoomBtn.addEventListener('click', () => {
-    if (has('zoom:in')) execute('zoom:in').then(updateZoomLabel);
+  const zoomBtn = button('sb-zoom', '100%', 'Zoom: Linksklick hinein, Rechtsklick hinaus (Strg+Mausrad)', () => {
+    area.setZoom(stepZoom(area.zoom, 1));
   });
-  left.appendChild(sbZoomBtn);
+  zoomBtn.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    area.setZoom(stepZoom(area.zoom, -1));
+  });
+  left.appendChild(zoomBtn);
 
-  sbThemeBtn = document.createElement('button');
-  sbThemeBtn.id = 'sb-theme';
-  sbThemeBtn.title = 'Thema einstellen';
-  sbThemeBtn.textContent = 'Theme';
-  sbThemeBtn.addEventListener('click', () => {
+  const themeBtn = button('sb-theme foot-md', 'Theme', 'Thema einstellen', () => {
     if (has('theme:open-settings')) execute('theme:open-settings');
   });
-  left.appendChild(sbThemeBtn);
-
-  sbSplitBtn = document.createElement('button');
-  sbSplitBtn.id = 'sb-split';
-  sbSplitBtn.title = 'Ansichtsmodus';
-  sbSplitBtn.textContent = 'Geteilt';
-  sbSplitBtn.addEventListener('click', () => {
-    if (has('view:cycle-mode')) execute('view:cycle-mode').then(updateSplitLabel);
+  const modeBtn = button('sb-split foot-md', 'Geteilt', 'Ansichtsmodus', () => {
+    area.setViewMode(area.viewMode === 'split' ? 'editor' : area.viewMode === 'editor' ? 'preview' : 'split');
   });
-  left.appendChild(sbSplitBtn);
-
-  sbTocBtn = document.createElement('button');
-  sbTocBtn.id = 'sb-toc';
-  sbTocBtn.title = 'Inhaltsverzeichnis';
-  sbTocBtn.textContent = 'TOC';
-  sbTocBtn.addEventListener('click', () => {
+  const tocBtn = button('sb-toc foot-md', 'TOC', 'Inhaltsverzeichnis', () => {
     if (has('toc:toggle')) execute('toc:toggle');
   });
-  left.appendChild(sbTocBtn);
-
-  sbOutlineBtn = document.createElement('button');
-  sbOutlineBtn.id = 'sb-outline';
-  sbOutlineBtn.title = 'Nummerierung';
-  sbOutlineBtn.textContent = '1.1';
-  sbOutlineBtn.addEventListener('click', () => {
+  const outlineBtn = button('sb-outline foot-md', '1.1', 'Nummerierung', () => {
     if (has('outline:toggle')) execute('outline:toggle');
   });
-  left.appendChild(sbOutlineBtn);
+  left.append(themeBtn, modeBtn, tocBtn, outlineBtn);
 
   const right = document.createElement('div');
-  right.className = 'status-right';
+  right.className = 'status-right foot-md';
+  const lines = document.createElement('span');
+  const words = document.createElement('span');
+  const chars = document.createElement('span');
+  right.append(lines, words, chars);
 
-  sbLines = document.createElement('span');
-  sbLines.id = 'status-lines';
-  sbLines.textContent = 'Zeilen: 0';
-  right.appendChild(sbLines);
+  bar.append(left, right);
 
-  sbWords = document.createElement('span');
-  sbWords.id = 'status-words';
-  sbWords.textContent = 'Woerter: 0';
-  right.appendChild(sbWords);
+  const setStats = (s) => {
+    lines.textContent = `Zeilen: ${s.lines}`;
+    words.textContent = `Woerter: ${s.words}`;
+    chars.textContent = `Zeichen: ${s.chars}`;
+  };
+  setStats({ lines: 0, words: 0, chars: 0 });
 
-  sbChars = document.createElement('span');
-  sbChars.id = 'status-chars';
-  sbChars.textContent = 'Zeichen: 0';
-  right.appendChild(sbChars);
+  area.footer = {
+    setZoom(pct) { zoomBtn.textContent = `${pct}%`; },
+    setMode(mode) { modeBtn.textContent = MODE_LABELS[mode] || MODE_LABELS.split; },
+    setStats,
+    setContent(content) { setStats(computeStats(content)); },
+  };
+}
 
-  bar.appendChild(left);
-  bar.appendChild(right);
-
-  updateZoomLabel(getSetting('zoom'));
-
+export function registerStatusCommands() {
   register('status:update', async (content) => {
     if (typeof content !== 'string') return;
-    const lines = content.split('\n').length;
-    const words = content.trim() === '' ? 0 : content.trim().split(/\s+/).length;
-    const chars = content.length;
-    sbLines.textContent = `Zeilen: ${lines}`;
-    sbWords.textContent = `Woerter: ${words}`;
-    sbChars.textContent = `Zeichen: ${chars}`;
+    getActiveArea()?.footer?.setContent(content);
   });
-}
-
-function updateZoomLabel(value) {
-  if (sbZoomBtn) sbZoomBtn.textContent = `${value ?? getSetting('zoom')}%`;
-}
-
-function updateSplitLabel(mode) {
-  if (!sbSplitBtn) return;
-  switch (mode) {
-    case 'editor': sbSplitBtn.textContent = 'Nur Text'; break;
-    case 'preview': sbSplitBtn.textContent = 'Nur Vorschau'; break;
-    default: sbSplitBtn.textContent = 'Geteilt';
-  }
 }

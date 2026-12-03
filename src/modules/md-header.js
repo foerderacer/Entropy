@@ -1,19 +1,15 @@
-// Kopfzeile fuer Markdown- und Text-Tabs, im Design der Viewer-Kopfzeile:
-// links Dateiname, rechts die Menues, die nur fuer Markdown gelten.
-// Darunter sitzt die Markdown-Leiste (icon-toolbar.js). Bei PDF- und
-// Tabellen-Tabs blendet viewer.js beide aus (Klasse viewer-hidden).
+// Kopfzeile fuer Markdown- und Text-Tabs eines Datei-Bereichs, im Design der
+// Viewer-Kopfzeile: links Dateiname, rechts die Menues, die nur fuer Markdown
+// gelten. Darunter sitzt die Markdown-Leiste (icon-toolbar.js). Bei PDF- und
+// Tabellen-Tabs blendet das Stylesheet beide aus (Klasse viewer-active am Bereich).
 
 import { register, execute, has } from '../command-bus.js';
 import { MD_MENUS } from '../logic/menus.js';
 import { showMenuAt } from './popup-menu.js';
 import { showOpenWithMenu } from './file-open.js';
+import { getActiveArea } from './area-registry.js';
 
-const SPLIT_RATIOS = ['50-50', '34-66', '66-34'];
-
-let header = null;
-let titleEl = null;
-let activeTab = null;
-let splitIndex = 0;
+const SPLIT_RATIOS = [50, 34, 66];
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -22,14 +18,12 @@ function el(tag, cls, text) {
   return e;
 }
 
-export function initMdHeader() {
-  const toolbar = document.getElementById('icon-toolbar');
-  if (!toolbar) return;
-
-  header = el('div', 'viewer-bar');
-  header.id = 'md-header';
-  titleEl = el('span', 'viewer-title', '');
+export function createMdHeader(area) {
+  const header = area.header;
+  header.classList.add('viewer-bar');
+  const titleEl = el('span', 'viewer-title', '');
   header.append(titleEl, el('span', 'viewer-spacer'));
+  let activeTab = null;
 
   for (const group of MD_MENUS) {
     const btn = el('button', 'sheet-btn', group.label + ' ▾');
@@ -48,22 +42,25 @@ export function initMdHeader() {
   });
   header.appendChild(openWith);
 
-  toolbar.parentNode.insertBefore(header, toolbar);
+  area.mdHeader = {
+    update(tab) {
+      activeTab = tab || null;
+      titleEl.textContent = tab?.name || '';
+      titleEl.title = tab?.meta?.path || tab?.name || '';
+      titleEl.classList.toggle('dirty', !!tab?.dirty);
+    },
+    setDirty(dirty) { titleEl.classList.toggle('dirty', !!dirty); },
+  };
 
-  register('md-header:update', async (tab) => {
-    activeTab = tab || null;
-    titleEl.textContent = tab?.name || '';
-    titleEl.title = tab?.meta?.path || tab?.name || '';
-  });
-
-  register('view:cycle-split', async () => {
+  let splitIndex = 0;
+  area.cycleSplit = () => {
     splitIndex = (splitIndex + 1) % SPLIT_RATIOS.length;
-    await execute('view:set-split', SPLIT_RATIOS[splitIndex]);
-  });
+    area.setSplit(SPLIT_RATIOS[splitIndex]);
+  };
+}
 
-  document.addEventListener('entropy:md-dirty', (e) => {
-    titleEl.classList.toggle('dirty', !!e.detail);
-  });
+export function registerMdHeaderCommands() {
+  register('view:cycle-split', async () => getActiveArea()?.cycleSplit());
 }
 
 function toMenuItem(item) {

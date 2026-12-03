@@ -124,13 +124,7 @@ async function showSettingsDialog(section) {
   form.appendChild(row('Plugin-Menue', pmSel));
 
   const { wrap: zoomWrap, input: zoomInput } = rangeWithValue(50, 200, 10, s.zoom);
-  form.appendChild(row('Zoom (global)', zoomWrap));
-
-  const { wrap: edZoomWrap, input: edZoomInput } = rangeWithValue(50, 200, 10, s.editorZoom);
-  form.appendChild(row('Panel-Zoom Editor', edZoomWrap));
-
-  const { wrap: pvZoomWrap, input: pvZoomInput } = rangeWithValue(50, 200, 10, s.previewZoom);
-  form.appendChild(row('Panel-Zoom Vorschau', pvZoomWrap));
+  form.appendChild(row('Standard-Zoom (neue Bereiche)', zoomWrap));
 
   const asInput = el('input', { type: 'number', min: '10', max: '600', step: '10', value: String(s.autoSaveDelay) });
   form.appendChild(row('Auto-Speichern (Sek.)', asInput));
@@ -143,7 +137,7 @@ async function showSettingsDialog(section) {
   wwCheck.checked = s.wordWrap;
   form.appendChild(row('Zeilenumbruch', wwCheck));
 
-  const tocSideOpts = [['right', 'Rechts'], ['left', 'Links']];
+  const tocSideOpts = [['right', 'Rechts'], ['left', 'Links'], ['top', 'Oben'], ['bottom', 'Unten']];
   const tocSideSel = select(tocSideOpts, s.tocSide);
   form.appendChild(row('TOC-Seite', tocSideSel));
 
@@ -196,21 +190,9 @@ async function showSettingsDialog(section) {
       showMessage('Der Kompatibilitaetsmodus wirkt nach dem Neustart von Entropy.');
     }
 
+    // Standard fuer neue Datei-Bereiche; der Zoom bestehender Bereiche bleibt unveraendert
     const zoom = parseInt(zoomInput.value, 10);
-    if (zoom >= 50 && zoom <= 200) {
-      setSetting('zoom', zoom);
-      if (has('zoom:set')) await execute('zoom:set', zoom);
-    }
-
-    const edZoom = parseInt(edZoomInput.value, 10);
-    if (edZoom >= 50 && edZoom <= 200) {
-      if (has('zoom:set-editor')) await execute('zoom:set-editor', edZoom);
-    }
-
-    const pvZoom = parseInt(pvZoomInput.value, 10);
-    if (pvZoom >= 50 && pvZoom <= 200) {
-      if (has('zoom:set-preview')) await execute('zoom:set-preview', pvZoom);
-    }
+    if (zoom >= 50 && zoom <= 200) setSetting('zoom', zoom);
 
     setSetting('autoSaveDelay', parseInt(asInput.value, 10));
     setSetting('lineNumbers', lnCheck.checked);

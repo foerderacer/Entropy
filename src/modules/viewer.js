@@ -7,12 +7,10 @@ import { register, execute } from '../command-bus.js';
 import { baseName, extOf } from '../logic/file-types.js';
 import { showOpenWithMenu } from './file-open.js';
 import { showMessage } from './dialogs.js';
+import { getActiveArea } from './area-registry.js';
 
 const isTauri = () => !!window.__TAURI_INTERNALS__;
 
-let pane = null;
-let shown = false;
-let activeId = null;
 const instances = new Map();
 
 function el(tag, cls, text) {
@@ -22,43 +20,63 @@ function el(tag, cls, text) {
   return e;
 }
 
-export function initViewer() {
-  const workspace = document.getElementById('workspace');
-  pane = el('div');
-  pane.id = 'viewer-pane';
-  pane.style.display = 'none';
-  workspace.appendChild(pane);
+/**
+ * Viewer-Teil eines Datei-Bereichs (PDF und Tabellen). Jeder Tab behaelt seine
+ * Instanz; sichtbar ist je Bereich hoechstens eine. Die Instanzen gehoeren zum
+ * Reiter und wandern mit ihm in einen anderen Bereich.
+ */
+export function createViewer(area) {
+  const pane = area.viewerPane;
+  area.viewerShown = false;
+  area.viewerActiveId = null;
 
-  register('viewer:show', async (tab) => {
-    if (!shown) {
-      for (const id of ['editor-pane', 'divider', 'preview-pane']) {
-        const e = document.getElementById(id);
-        if (e) e.style.display = 'none';
+  const ctl = {
+    show(tab) {
+      area.viewerShown = true;
+      area.el.classList.add('viewer-active');
+      for (const inst of instances.values()) {
+        if (inst.area === area) inst.root.style.display = 'none';
       }
-      pane.style.display = 'flex';
-      for (const id of ['md-header', 'icon-toolbar']) document.getElementById(id)?.classList.add('viewer-hidden');
-      shown = true;
-    }
-    for (const inst of instances.values()) inst.root.style.display = 'none';
-    activeId = tab.id;
-    let inst = instances.get(tab.id);
-    if (!inst) {
-      inst = createInstance(tab);
-      instances.set(tab.id, inst);
-    }
-    inst.root.style.display = 'flex';
-  });
+      area.viewerActiveId = tab.id;
+      let inst = instances.get(tab.id);
+      if (!inst) {
+        inst = createInstance(tab, area);
+        instances.set(tab.id, inst);
+      }
+      inst.root.style.display = 'flex';
+      ctl.applyZoom();
+    },
 
-  register('viewer:hide', async () => {
-    if (!shown) return;
-    pane.style.display = 'none';
-    for (const id of ['md-header', 'icon-toolbar']) document.getElementById(id)?.classList.remove('viewer-hidden');
-    shown = false;
-    activeId = null;
-    const mode = await execute('view:get-mode').catch(() => 'split');
-    await execute('view:set-mode', mode).catch(() => {});
-  });
+    hide() {
+      area.viewerShown = false;
+      area.viewerActiveId = null;
+      area.el.classList.remove('viewer-active');
+    },
 
+    /** Instanz eines Reiters, der in diesen Bereich verschoben wurde. */
+    adopt(tabId) {
+      const inst = instances.get(tabId);
+      if (!inst || inst.area === area) return;
+      inst.area = area;
+      inst.root.style.display = 'none';
+      pane.appendChild(inst.root);
+    },
+
+    applyZoom() {
+      for (const inst of instances.values()) {
+        if (inst.area === area) inst.impl?.setZoomPercent?.(area.zoom);
+      }
+    },
+  };
+  area.viewer = ctl;
+  return ctl;
+}
+
+export function viewerInstance(tabId) {
+  return instances.get(tabId) || null;
+}
+
+export function initViewer() {
   register('viewer:can-close', async (tabId) => {
     const inst = instances.get(tabId);
     if (!inst || !inst.dirty) return true;
@@ -75,23 +93,26 @@ export function initViewer() {
   });
 
   register('viewer:save', async () => {
-    const inst = instances.get(activeId);
+    const area = getActiveArea();
+    const inst = instances.get(area?.viewerActiveId);
     if (inst) await save(inst);
   });
 
   register('viewer:save-as', async () => {
-    const inst = instances.get(activeId);
+    const area = getActiveArea();
+    const inst = instances.get(area?.viewerActiveId);
     if (inst) await saveAs(inst);
   });
 
-  register('viewer:is-active', async () => shown);
+  register('viewer:is-active', async () => !!getActiveArea()?.viewerShown);
 }
 
 // ---------- Instanz ----------
 
-function createInstance(tab) {
+function createInstance(tab, area) {
   const inst = {
     tabId: tab.id,
+    area,
     path: tab.meta.path || null,
     name: tab.name,
     kind: tab.meta.viewer,
@@ -133,7 +154,7 @@ function createInstance(tab) {
 
   inst.body = el('div', 'viewer-body');
   root.appendChild(inst.body);
-  pane.appendChild(root);
+  area.viewerPane.appendChild(root);
 
   open(inst).catch(err => showError(inst, err));
   return inst;
@@ -158,7 +179,8 @@ async function open(inst) {
   const bytes = await readBytes(inst);
   if (inst.kind === 'pdf') {
     const { PdfViewer } = await import('./viewers/pdf-viewer.js');
-    inst.impl = new PdfViewer(inst.body);
+    inst.impl = new PdfViewer(inst.body, { onFitZoom: (pct) => inst.area.setZoom(pct) });
+    inst.impl.setZoomPercent(inst.area.zoom, false);
     await inst.impl.load(bytes);
   } else {
     const [{ SheetEditor }, io] = await Promise.all([
@@ -171,6 +193,7 @@ async function open(inst) {
       onDirty: () => setDirty(inst, true),
       onSave: () => save(inst),
     });
+    inst.impl.setZoomPercent(inst.area.zoom);
   }
   inst.status.textContent = '';
   await watchFile(inst);
@@ -181,7 +204,10 @@ async function reload(inst, askIfDirty) {
   try {
     const bytes = await readBytes(inst);
     if (inst.kind === 'pdf') await inst.impl.load(bytes);
-    else inst.impl.replaceWorkbook(await inst.io.loadWorkbook(inst.path, bytes));
+    else {
+      inst.impl.replaceWorkbook(await inst.io.loadWorkbook(inst.path, bytes));
+      inst.impl.setZoomPercent(inst.area.zoom);
+    }
     setDirty(inst, false);
     inst.banner.style.display = 'none';
   } catch (err) {

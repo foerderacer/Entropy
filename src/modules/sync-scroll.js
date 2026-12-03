@@ -1,98 +1,64 @@
 import { register } from '../command-bus.js';
+import { getActiveArea } from './area-registry.js';
+import { findAnchor } from '../logic/scroll-anchors.js';
 
-let editorView;
-let previewEl;
-let scrolling = false;
-let scrollTimeout;
+// Scroll-Abgleich Editor -> Vorschau, je Datei-Bereich. Ein Ereignis pro
+// Bild (requestAnimationFrame), das letzte geht nie verloren. Die Elementliste
+// der Vorschau (area.anchors) baut der Renderer nach jedem Rendern einmal auf.
 
-export function initSyncScroll(editor, preview) {
-  editorView = editor;
-  previewEl = preview;
+export function createSyncScroll(area) {
+  let pending = false;
 
-  editorView.scrollDOM.addEventListener('scroll', onEditorScroll, { passive: true });
-  previewEl.addEventListener('scroll', onPreviewScroll, { passive: true });
+  const run = () => {
+    pending = false;
+    syncArea(area);
+  };
 
-  register('sync-scroll:editor-to-preview', async () => {
-    syncEditorToPreview();
-  });
+  area.view.scrollDOM.addEventListener('scroll', () => {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(run);
+  }, { passive: true });
+
+  area.syncScroll = () => syncArea(area);
 }
 
-function onEditorScroll() {
-  if (scrolling) return;
-  scrolling = true;
-  clearTimeout(scrollTimeout);
-  scrollTimeout = setTimeout(() => { scrolling = false; }, 50);
-  syncEditorToPreview();
-}
+export function syncArea(area) {
+  const view = area.view;
+  const previewEl = area.previewPane;
+  if (!view || !previewEl || area.viewerShown) return;
+  if (!previewEl.offsetParent) return; // Vorschau ausgeblendet
 
-function onPreviewScroll() {
-  // Nur Editor -> Vorschau synchronisieren, nicht umgekehrt.
-  // Verhindert Rueckkopplungsschleifen.
-}
-
-function syncEditorToPreview() {
-  if (!editorView || !previewEl) return;
-
-  const scrollTop = editorView.scrollDOM.scrollTop;
-  const scrollHeight = editorView.scrollDOM.scrollHeight - editorView.scrollDOM.clientHeight;
+  const scroller = view.scrollDOM;
+  const scrollHeight = scroller.scrollHeight - scroller.clientHeight;
+  const previewScrollHeight = previewEl.scrollHeight - previewEl.clientHeight;
 
   if (scrollHeight <= 0) {
     previewEl.scrollTop = 0;
     return;
   }
+  if (previewScrollHeight <= 0) return;
 
-  const fraction = scrollTop / scrollHeight;
+  const topBlock = view.lineBlockAtHeight(scroller.scrollTop);
+  const topLine = view.state.doc.lineAt(topBlock.from).number - 1;
+  const anchor = findAnchor(area.anchors || [], topLine);
 
-  const topLine = getEditorTopLine();
-  const mapped = findPreviewElementForLine(topLine);
-
-  if (mapped) {
-    const previewScrollHeight = previewEl.scrollHeight - previewEl.clientHeight;
-    if (previewScrollHeight <= 0) return;
-
-    const elementTop = mapped.offsetTop - previewEl.offsetTop;
-    const targetScroll = Math.min(elementTop, previewScrollHeight);
-    previewEl.scrollTop = targetScroll;
+  if (anchor?.el?.isConnected) {
+    const top = anchor.el.getBoundingClientRect().top - previewEl.getBoundingClientRect().top + previewEl.scrollTop;
+    previewEl.scrollTop = Math.min(Math.max(0, top), previewScrollHeight);
   } else {
-    const previewScrollHeight = previewEl.scrollHeight - previewEl.clientHeight;
-    previewEl.scrollTop = fraction * previewScrollHeight;
+    previewEl.scrollTop = (scroller.scrollTop / scrollHeight) * previewScrollHeight;
   }
 }
 
-function getEditorTopLine() {
-  if (!editorView) return 0;
-  const topBlock = editorView.lineBlockAtHeight(editorView.scrollDOM.scrollTop);
-  return editorView.state.doc.lineAt(topBlock.from).number - 1;
+export function scrollPreviewToLine(line, area = getActiveArea()) {
+  const anchor = findAnchor(area?.anchors || [], line);
+  anchor?.el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
-function findPreviewElementForLine(targetLine) {
-  if (!previewEl) return null;
-
-  const elements = previewEl.querySelectorAll('[data-line-start]');
-  let best = null;
-  let bestDist = Infinity;
-
-  for (const el of elements) {
-    const start = parseInt(el.getAttribute('data-line-start'), 10);
-    const end = parseInt(el.getAttribute('data-line-end') || start, 10);
-
-    if (start <= targetLine && targetLine < end) {
-      return el;
-    }
-
-    const dist = Math.abs(start - targetLine);
-    if (dist < bestDist) {
-      bestDist = dist;
-      best = el;
-    }
-  }
-
-  return best;
-}
-
-export function scrollPreviewToLine(line) {
-  const el = findPreviewElementForLine(line);
-  if (el) {
-    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }
+export function registerSyncScrollCommands() {
+  register('sync-scroll:editor-to-preview', async () => {
+    const area = getActiveArea();
+    if (area) syncArea(area);
+  });
 }

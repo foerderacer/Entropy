@@ -12,15 +12,16 @@ import { getSetting } from './settings.js';
 let mediaQuery;
 
 const PANELS = [
-  ['editor-pane', 'editorTheme'],
-  ['preview-pane', 'previewTheme'],
-  ['notebooks-panel', 'notebookTheme'],
+  ['.editor-pane', 'editorTheme'],
+  ['.preview-pane', 'previewTheme'],
+  ['#notebooks-panel', 'notebookTheme'],
 ];
 
 export function initTheme() {
   mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
   applyAll();
   mediaQuery.addEventListener('change', applyAll);
+  document.addEventListener('entropy:area-created', applyAll);
 
   register('theme:open-settings', async () => execute('settings:open-window', 'theme'));
   register('theme:apply-panels', async () => applyAll());
@@ -37,10 +38,10 @@ function applyAll() {
   if (header === 'light' || header === 'dark') root.setAttribute('data-theme', header);
   else root.removeAttribute('data-theme');
 
-  for (const [id, key] of PANELS) {
-    const el = document.getElementById(id);
-    if (!el) continue;
-    el.classList.add('theme-area');
-    el.setAttribute('data-theme', resolve(getSetting(key)));
+  for (const [selector, key] of PANELS) {
+    for (const el of document.querySelectorAll(selector)) {
+      el.classList.add('theme-area');
+      el.setAttribute('data-theme', resolve(getSetting(key)));
+    }
   }
 }

@@ -24,7 +24,6 @@ setFunctions(formulajs);
 const HEAD_W = 46;
 const HEAD_H = 22;
 const UNDO_MAX = 50;
-const ZOOM_STEPS = [50, 75, 90, 100, 110, 125, 150, 160, 175, 200];
 
 const FMT_OPTIONS = [
   ['general', 'Standard'], ['number', 'Zahl'], ['percent', 'Prozent'], ['currency', 'Waehrung'], ['date', 'Datum'],
@@ -320,22 +319,12 @@ export class SheetEditor {
     const bottom = el('div', 'sheet-bottom');
     this.tabsEl = el('div', 'sheet-tabs');
     this.statusEl = el('div', 'sheet-status');
-    this.zoomSel = el('select', 'sheet-select sheet-zoom');
-    this.zoomSel.title = 'Zoom (Strg+Mausrad)';
-    this.zoomSel.addEventListener('change', () => { this.setZoom(Number(this.zoomSel.value)); this.focusGrid(); });
-    bottom.append(this.tabsEl, this.statusEl, this.zoomSel);
+    bottom.append(this.tabsEl, this.statusEl);
     root.appendChild(bottom);
 
     this.host.appendChild(root);
 
     this.scroller.addEventListener('scroll', () => this.scheduleRender());
-    this.scroller.addEventListener('wheel', (e) => {
-      if (!(e.ctrlKey || e.metaKey)) return;
-      e.preventDefault();
-      const cur = this.zoomPct();
-      const next = e.deltaY < 0 ? ZOOM_STEPS.find(z => z > cur) : [...ZOOM_STEPS].reverse().find(z => z < cur);
-      if (next) this.setZoom(next);
-    }, { passive: false });
     this.scroller.addEventListener('mousedown', (e) => this.onMouseDown(e));
     this.scroller.addEventListener('mousemove', (e) => this.onHover(e));
     this.scroller.addEventListener('dblclick', (e) => this.onDblClick(e));
@@ -385,13 +374,15 @@ export class SheetEditor {
 
   // ---------- Geometrie ----------
 
-  zoomPct() { return this.sheet.zoom || 100; }
+  zoomPct() { return this.areaZoom || 100; }
   get z() { return this.zoomPct() / 100; }
   colW(c) { return Math.round((this.sheet.colWidths[c] ?? this.sheet.defColW ?? DEFAULT_COL_WIDTH) * this.z); }
   rowH(r) { return this.sheet.hiddenRows.has(r) ? 0 : Math.round((this.sheet.rowHeights[r] ?? this.sheet.defRowH ?? DEFAULT_ROW_HEIGHT) * this.z); }
 
-  setZoom(pct) {
-    this.sheet.zoom = Math.min(400, Math.max(25, pct));
+  /** Zoom kommt vom Datei-Bereich (50-200 %) und wird nicht in die Datei geschrieben. */
+  setZoomPercent(pct) {
+    this.areaZoom = Math.min(200, Math.max(50, pct));
+    if (!this.sheet) return;
     this.layout();
     this.render();
   }
@@ -655,16 +646,6 @@ export class SheetEditor {
       this.sizeSel.appendChild(o);
     }
     this.sizeSel.value = size;
-    const zp = String(this.zoomPct());
-    if (![...this.zoomSel.options].some(o => o.value === zp)) {
-      this.zoomSel.textContent = '';
-      for (const zv of [...new Set([...ZOOM_STEPS, this.zoomPct()])].sort((a, b) => a - b)) {
-        const o = el('option', '', zv + ' %');
-        o.value = String(zv);
-        this.zoomSel.appendChild(o);
-      }
-    }
-    this.zoomSel.value = zp;
 
     // Statuszeile: Summe, Mittelwert, Anzahl der Auswahl
     let sum = 0, nums = 0, count = 0;

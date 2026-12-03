@@ -19,6 +19,8 @@ import go from 'highlight.js/lib/languages/go';
 import 'highlight.js/styles/github-dark.min.css';
 import 'katex/dist/katex.min.css';
 import { register, execute } from '../command-bus.js';
+import { getActiveArea, activeTabOf } from './area-registry.js';
+import { sortAnchors } from '../logic/scroll-anchors.js';
 import { katexPlugin } from '../logic/katex-plugin.js';
 import { docDir, fileUrlToPath, BIG_DATA_URI, hashString, bigDataStore } from '../logic/image-paths.js';
 import { applyLocalImages } from './local-images.js';
@@ -50,8 +52,6 @@ hljs.registerLanguage('c', cpp);
 hljs.registerLanguage('go', go);
 
 let md;
-let previewEl;
-let onCheckboxToggle;
 
 // Vorschau: Bildquellen, die der Browser nicht selbst laden kann (lokale Dateien,
 // file:-URLs, grosse data:-URIs), werden nicht als src ausgegeben. Stattdessen
@@ -183,6 +183,7 @@ export function slugify(text) {
 function handleAnchorClick(event) {
   const a = event.target.closest?.('a[href^="#"]');
   if (!a) return;
+  const previewEl = event.currentTarget;
   event.preventDefault();
   let id = a.getAttribute('href').slice(1);
   try { id = decodeURIComponent(id); } catch { /* unveraendert lassen */ }
@@ -293,26 +294,59 @@ function getMermaidSandbox() {
   return mermaidSandbox;
 }
 
+// Fertige Diagramme, ueber ihren Quelltext wiedererkannt (je Thema). Unveraenderte
+// Diagramme werden sofort aus dem Speicher gesetzt und nicht neu gezeichnet.
+const MAX_DIAGRAMS = 60;
+const diagramCache = new Map();
+let mermaidLib = null;
+let mermaidTheme = null;
+
+function currentMermaidTheme() {
+  return document.documentElement.getAttribute('data-theme') === 'light'
+    ? 'default'
+    : (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'default');
+}
+
+async function getMermaid() {
+  if (!mermaidLib) mermaidLib = (await import('mermaid')).default;
+  const theme = currentMermaidTheme();
+  if (theme !== mermaidTheme) {
+    mermaidLib.initialize({ startOnLoad: false, theme, securityLevel: 'strict' });
+    mermaidTheme = theme;
+    diagramCache.clear();
+  }
+  return mermaidLib;
+}
+
+function rememberDiagram(key, svg) {
+  diagramCache.delete(key);
+  diagramCache.set(key, svg);
+  while (diagramCache.size > MAX_DIAGRAMS) diagramCache.delete(diagramCache.keys().next().value);
+}
+
 async function renderMermaidBlocks(container) {
-  const blocks = container.querySelectorAll('.mermaid');
+  const blocks = [...container.querySelectorAll('.mermaid')];
   if (!blocks.length) return;
+  const theme = currentMermaidTheme();
+  const open = [];
+  for (const block of blocks) {
+    const cached = theme === mermaidTheme ? diagramCache.get(block.textContent) : null;
+    if (cached) block.innerHTML = cached;
+    else open.push(block);
+  }
+  if (!open.length) return;
 
   try {
-    const mermaid = (await import('mermaid')).default;
-    mermaid.initialize({
-      startOnLoad: false,
-      theme: document.documentElement.getAttribute('data-theme') === 'light'
-        ? 'default'
-        : (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'default'),
-      securityLevel: 'strict',
-    });
-
+    const mermaid = await getMermaid();
     const sandbox = getMermaidSandbox();
-    for (const block of blocks) {
+    for (const block of open) {
+      if (!block.isConnected) continue;
+      const source = block.textContent;
       const id = 'mermaid-' + Math.random().toString(36).slice(2, 8);
       try {
-        const { svg } = await mermaid.render(id, block.textContent, sandbox);
-        block.innerHTML = svg;
+        const { svg } = await mermaid.render(id, source, sandbox);
+        rememberDiagram(source, svg);
+        if (block.isConnected) block.innerHTML = svg;
       } catch {
         block.innerHTML = `<pre style="color:red;">Mermaid-Fehler</pre>`;
       }
@@ -322,30 +356,52 @@ async function renderMermaidBlocks(container) {
   }
 }
 
-function handleCheckboxClick(event) {
-  const cb = event.target;
-  if (cb.tagName !== 'INPUT' || cb.type !== 'checkbox' || !cb.hasAttribute('data-checkbox-line')) return;
-  event.preventDefault();
-  const line = parseInt(cb.getAttribute('data-checkbox-line'), 10);
-  if (onCheckboxToggle) {
-    onCheckboxToggle(line, !cb.checked);
+/** Zeilenanker der Vorschau: [{ el, start, end }] in Dokumentreihenfolge. */
+function buildAnchors(previewEl) {
+  const out = [];
+  for (const el of previewEl.querySelectorAll('[data-line-start]')) {
+    const start = parseInt(el.getAttribute('data-line-start'), 10);
+    const end = parseInt(el.getAttribute('data-line-end') || start, 10);
+    if (Number.isFinite(start)) out.push({ el, start, end: Number.isFinite(end) ? end : start });
   }
+  return sortAnchors(out);
 }
 
-export function initRenderer(container, checkboxCallback) {
-  previewEl = container;
-  onCheckboxToggle = checkboxCallback;
-  previewEl.addEventListener('click', handleCheckboxClick);
+/**
+ * Vorschau eines Datei-Bereichs. render() baut die Vorschau neu auf und
+ * aktualisiert danach lokale Bilder, Diagramme und die Zeilenanker.
+ */
+export function createPreview(area) {
+  const previewEl = area.previewPane;
+
+  previewEl.addEventListener('click', (event) => {
+    const cb = event.target;
+    if (cb.tagName !== 'INPUT' || cb.type !== 'checkbox' || !cb.hasAttribute('data-checkbox-line')) return;
+    event.preventDefault();
+    const line = parseInt(cb.getAttribute('data-checkbox-line'), 10);
+    area.toggleCheckbox?.(line);
+  });
   previewEl.addEventListener('click', handleAnchorClick);
   previewEl.addEventListener('click', handleFileLinkClick);
-  register('preview:render', async (source) => {
+
+  area.anchors = [];
+  area.renderPreview = async (source, tab) => {
     previewEl.innerHTML = renderMarkdown(source, { preview: true });
-    const tab = await execute('tabs:get-active').catch(() => null);
+    area.anchors = buildAnchors(previewEl);
     applyLocalImages(previewEl, docDir(tab?.meta?.path));
     await renderMermaidBlocks(previewEl);
-  });
+    area.anchors = buildAnchors(previewEl);
+  };
 }
 
 export function getPreviewElement() {
-  return previewEl;
+  return getActiveArea()?.previewPane || null;
+}
+
+export function registerPreviewCommands() {
+  // Gibt es fuer andere Module weiterhin: rendert in den aktiven Bereich.
+  register('preview:render', async (source) => {
+    const area = getActiveArea();
+    if (area) await area.renderPreview(source, activeTabOf(area));
+  });
 }

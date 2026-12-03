@@ -93,41 +93,30 @@ export function initOutlineNumbering() {
 
   register('outline:get-state', () => ({ active: outlineActive, schema: outlineSchema }));
 
-  document.addEventListener('DOMContentLoaded', () => {
-    addOutlineToolbarButton();
-    hookEditorKeydown();
-  });
-
-  if (document.readyState !== 'loading') {
-    addOutlineToolbarButton();
-    hookEditorKeydown();
-  }
+  // Jeder Datei-Bereich hat eine eigene Markdown-Leiste mit Nummerierungs-Knopf
+  document.addEventListener('entropy:icon-toolbar-created', (e) => addOutlineToolbarButton(e.detail.area.iconbar));
+  for (const bar of document.querySelectorAll('.icon-toolbar')) addOutlineToolbarButton(bar);
+  hookEditorKeydown();
 }
 
 function updateButtonState() {
-  if (outlineBtn) {
-    outlineBtn.classList.toggle('active', outlineActive && outlineSchema !== 'none');
-  }
-  const sbOutline = document.getElementById('sb-outline');
-  if (sbOutline) {
-    sbOutline.classList.toggle('active', outlineActive && outlineSchema !== 'none');
-  }
+  const on = outlineActive && outlineSchema !== 'none';
+  for (const b of document.querySelectorAll('.outline-schema-btn, .sb-outline')) b.classList.toggle('active', on);
 }
 
-function addOutlineToolbarButton() {
-  const toolbar = document.getElementById('icon-toolbar');
-  if (!toolbar || document.getElementById('outline-schema-btn')) return;
+function addOutlineToolbarButton(toolbar) {
+  if (!toolbar || toolbar.querySelector('.outline-schema-btn')) return;
 
-  outlineBtn = document.createElement('button');
-  outlineBtn.id = 'outline-schema-btn';
-  outlineBtn.className = 'icon-toolbar-btn' + (outlineActive ? ' active' : '');
-  outlineBtn.title = 'Nummerierungsschema';
-  outlineBtn.textContent = '1.1';
-  outlineBtn.addEventListener('click', (e) => {
+  const btn = document.createElement('button');
+  btn.className = 'outline-schema-btn icon-toolbar-btn' + (outlineActive ? ' active' : '');
+  btn.dataset.extra = '1';
+  btn.title = 'Nummerierungsschema';
+  btn.textContent = '1.1';
+  btn.addEventListener('click', (e) => {
     e.stopPropagation();
-    showSchemaMenu(outlineBtn);
+    showSchemaMenu(btn);
   });
-  toolbar.appendChild(outlineBtn);
+  toolbar.appendChild(btn);
 }
 
 function showSchemaMenu(anchor) {
@@ -176,10 +165,9 @@ function showSchemaMenu(anchor) {
 }
 
 function hookEditorKeydown() {
-  const editorPane = document.getElementById('editor-pane');
-  if (!editorPane) return;
-
-  editorPane.addEventListener('keydown', handleEditorKeydown, true);
+  document.addEventListener('keydown', (e) => {
+    if (e.target.closest?.('.editor-pane')) handleEditorKeydown(e);
+  }, true);
 }
 
 function handleEditorKeydown(e) {

@@ -1,100 +1,56 @@
 import { register } from '../command-bus.js';
-import { getSetting, setSetting } from './settings.js';
+import { getSetting } from './settings.js';
+import { getActiveArea, areaOfElement, setActiveArea, emit } from './area-registry.js';
+import { clampZoom, stepZoom, wheelDirection, zoomFontPx } from '../logic/zoom-model.js';
 
-const MIN_ZOOM = 50;
-const MAX_ZOOM = 200;
-const STEP = 10;
+// Zoom pro Datei-Bereich. Es zoomt nur der Inhalt der Datei (Text, Vorschau,
+// PDF-Seite, Tabelle); Menues, Leisten und Seitenpanels bleiben gleich gross.
 
-let activePanel = null;
+export function createZoom(area) {
+  area.setZoom = (percent, persist = true) => {
+    area.zoom = clampZoom(percent);
+    const px = zoomFontPx(area.zoom) + 'px';
+    area.editorPane.style.fontSize = px;
+    area.previewPane.style.fontSize = px;
+    area.viewer?.applyZoom?.();
+    area.footer?.setZoom(area.zoom);
+    if (persist) emit('entropy:layout-changed');
+  };
+  area.setZoom(area.zoom ?? getSetting('zoom') ?? 100, false);
+}
+
+function zoomActive(fn) {
+  const area = getActiveArea();
+  if (!area) return null;
+  area.setZoom(fn(area.zoom));
+  return area.zoom;
+}
 
 export function initZoom() {
-  applyGlobalZoom(getSetting('zoom'));
-  applyPanelZoom('editor', getSetting('editorZoom'));
-  applyPanelZoom('preview', getSetting('previewZoom'));
+  // Die Oberflaeche selbst bleibt bei 15 px (100 %), nur Dateiinhalte zoomen.
+  document.documentElement.style.fontSize = '15px';
 
-  trackActivePanel();
+  register('zoom:in', async () => zoomActive(z => stepZoom(z, 1)));
+  register('zoom:out', async () => zoomActive(z => stepZoom(z, -1)));
+  register('zoom:reset', async () => zoomActive(() => 100));
+  register('zoom:get', async () => getActiveArea()?.zoom ?? 100);
+  register('zoom:set', async (value) => zoomActive(() => clampZoom(value)));
+  // Frueher Panel-Zoom; gilt jetzt wie der Bereichs-Zoom.
+  register('zoom:panel-in', async () => zoomActive(z => stepZoom(z, 1)));
+  register('zoom:panel-out', async () => zoomActive(z => stepZoom(z, -1)));
 
-  register('zoom:in', async () => {
-    const next = Math.min(getSetting('zoom') + STEP, MAX_ZOOM);
-    setSetting('zoom', next);
-    applyGlobalZoom(next);
-    return next;
-  });
-
-  register('zoom:out', async () => {
-    const next = Math.max(getSetting('zoom') - STEP, MIN_ZOOM);
-    setSetting('zoom', next);
-    applyGlobalZoom(next);
-    return next;
-  });
-
-  register('zoom:reset', async () => {
-    setSetting('zoom', 100);
-    applyGlobalZoom(100);
-    return 100;
-  });
-
-  register('zoom:get', async () => getSetting('zoom'));
-
-  register('zoom:set', async (value) => {
-    const clamped = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, value));
-    setSetting('zoom', clamped);
-    applyGlobalZoom(clamped);
-    return clamped;
-  });
-
-  register('zoom:panel-in', async () => {
-    const panel = activePanel || 'editor';
-    const key = panel === 'editor' ? 'editorZoom' : 'previewZoom';
-    const next = Math.min(getSetting(key) + STEP, MAX_ZOOM);
-    setSetting(key, next);
-    applyPanelZoom(panel, next);
-    return next;
-  });
-
-  register('zoom:panel-out', async () => {
-    const panel = activePanel || 'editor';
-    const key = panel === 'editor' ? 'editorZoom' : 'previewZoom';
-    const next = Math.max(getSetting(key) - STEP, MIN_ZOOM);
-    setSetting(key, next);
-    applyPanelZoom(panel, next);
-    return next;
-  });
-
-  register('zoom:set-editor', async (value) => {
-    const clamped = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, value));
-    setSetting('editorZoom', clamped);
-    applyPanelZoom('editor', clamped);
-    return clamped;
-  });
-
-  register('zoom:set-preview', async (value) => {
-    const clamped = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, value));
-    setSetting('previewZoom', clamped);
-    applyPanelZoom('preview', clamped);
-    return clamped;
-  });
-}
-
-function trackActivePanel() {
-  const editorPane = document.getElementById('editor-pane');
-  const previewPane = document.getElementById('preview-pane');
-  if (editorPane) editorPane.addEventListener('mouseover', () => { activePanel = 'editor'; });
-  if (previewPane) previewPane.addEventListener('mouseover', () => { activePanel = 'preview'; });
-}
-
-function applyGlobalZoom(percent) {
-  document.documentElement.style.fontSize = `${percent * 0.15}px`;
-  // Panes tragen eine absolute Schriftgroesse und muessen den globalen Zoom mitnehmen
-  applyPanelZoom('editor', getSetting('editorZoom'));
-  applyPanelZoom('preview', getSetting('previewZoom'));
-}
-
-function applyPanelZoom(panel, percent) {
-  const id = panel === 'editor' ? 'editor-pane' : 'preview-pane';
-  const el = document.getElementById(id);
-  if (!el) return;
-  const scale = percent / 100;
-  el.style.setProperty('--panel-zoom', String(scale));
-  el.style.fontSize = `${getSetting('zoom') * 0.15 * scale}px`;
+  // Strg+Mausrad: zoomt den Bereich unter dem Mauszeiger (nach oben hinein).
+  let acc = 0;
+  document.addEventListener('wheel', (e) => {
+    if (!(e.ctrlKey || e.metaKey)) return;
+    e.preventDefault();
+    const area = areaOfElement(e.target);
+    if (!area) return;
+    if (Math.sign(acc) !== Math.sign(e.deltaY)) acc = 0;
+    acc += e.deltaY;
+    if (Math.abs(acc) < 40) return;
+    acc = 0;
+    if (area !== getActiveArea()) setActiveArea(area);
+    area.setZoom(stepZoom(area.zoom, wheelDirection(e.deltaY)));
+  }, { passive: false, capture: true });
 }

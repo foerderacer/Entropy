@@ -24,8 +24,7 @@ export function extractUrlFromDataTransfer(dt) {
 }
 
 export function initDragDrop() {
-  const targets = ['editor-pane', 'preview-pane'].map(id => document.getElementById(id)).filter(Boolean);
-  if (targets.length === 0) return;
+  const inTarget = (e) => !!e.target?.closest?.('.editor-pane, .preview-pane');
 
   let overlay = null;
 
@@ -47,27 +46,28 @@ export function initDragDrop() {
     if (overlay) { overlay.remove(); overlay = null; }
   }
 
-  targets.forEach(target => {
-    target.addEventListener('dragenter', (e) => {
-      e.preventDefault();
-      const type = guessTypeFromEvent(e);
-      showOverlay(type);
-    });
+  document.addEventListener('dragenter', (e) => {
+    if (!inTarget(e)) return;
+    e.preventDefault();
+    showOverlay(guessTypeFromEvent(e));
+  });
 
-    target.addEventListener('dragover', (e) => {
-      e.preventDefault();
-      e.dataTransfer.dropEffect = 'copy';
-    });
+  document.addEventListener('dragover', (e) => {
+    if (!inTarget(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+  });
 
-    target.addEventListener('dragleave', (e) => {
-      if (!target.contains(e.relatedTarget)) hideOverlay();
-    });
+  document.addEventListener('dragleave', (e) => {
+    const target = e.target?.closest?.('.editor-pane, .preview-pane');
+    if (target && !target.contains(e.relatedTarget)) hideOverlay();
+  });
 
-    target.addEventListener('drop', async (e) => {
-      e.preventDefault();
-      hideOverlay();
-      await handleDrop(e.dataTransfer);
-    });
+  document.addEventListener('drop', async (e) => {
+    if (!inTarget(e)) return;
+    e.preventDefault();
+    hideOverlay();
+    await handleDrop(e.dataTransfer);
   });
 }
 

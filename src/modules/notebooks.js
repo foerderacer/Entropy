@@ -4,6 +4,7 @@ import { migrateNotebooks, addEntry, removeEntry, orderedEntries } from '../logi
 import { baseName, dirName, fileIcon, isHiddenEntry, sortEntries, joinPath } from '../logic/file-types.js';
 import { showMenu, showMenuAt } from './popup-menu.js';
 import { showMessage } from './dialogs.js';
+import { setUnit, refreshUnits } from './dock.js';
 
 const isTauri = () => !!window.__TAURI_INTERNALS__;
 
@@ -20,21 +21,18 @@ export function initNotebooks() {
     if (visible) showPanel();
     else hidePanel();
     setSetting('notebooksVisible', visible);
-    updateToggleButton();
   });
 
   register('notebooks:set-side', async (side) => {
     setSetting('notebookSide', side === 'right' ? 'right' : 'left');
     if (visible) { hidePanel(); showPanel(); }
+    refreshUnits();
   });
-
-  createToggleButton();
 
   // Panel so wiederherstellen, wie es beim Beenden war
   if (getSetting('notebooksVisible')) {
     visible = true;
     showPanel();
-    updateToggleButton();
   }
 
   register('notebooks:create', async (name, entries = []) => {
@@ -127,77 +125,14 @@ function setExpanded(id, on) {
 
 // ---------- Panel ----------
 
-// ---------- Knopf in der Tab-Leiste ----------
-
-let toggleBtn = null;
-
-function createToggleButton() {
-  const actions = document.getElementById('tab-bar-actions');
-  if (!actions) return;
-  toggleBtn = document.createElement('button');
-  toggleBtn.className = 'tab-bar-btn';
-  toggleBtn.title = 'Notebooks ein-/ausblenden';
-  toggleBtn.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">'
-    + '<path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2h8.4A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" '
-    + 'fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>'
-    + '<path d="M3 10h18" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
-  toggleBtn.addEventListener('click', () => execute('notebooks:toggle'));
-  actions.appendChild(toggleBtn);
-}
-
-function updateToggleButton() {
-  toggleBtn?.classList.toggle('active', visible);
-}
-
 // ---------- Panel ----------
 
-const MIN_WIDTH = 160;
-const MAX_WIDTH = 700;
-
-function addResizer(side) {
-  const grip = document.createElement('div');
-  grip.className = 'panel-resizer panel-resizer-' + side;
-  grip.title = 'Breite ziehen';
-  grip.addEventListener('mousedown', (e) => {
-    e.preventDefault();
-    document.body.style.cursor = 'col-resize';
-    document.body.style.userSelect = 'none';
-    const onMove = (ev) => {
-      if (!panel) return;
-      const rect = panel.getBoundingClientRect();
-      const w = side === 'right' ? rect.right - ev.clientX : ev.clientX - rect.left;
-      panel.style.width = Math.round(Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, w))) + 'px';
-    };
-    const onUp = () => {
-      document.removeEventListener('mousemove', onMove);
-      document.removeEventListener('mouseup', onUp);
-      document.body.style.cursor = '';
-      document.body.style.userSelect = '';
-      if (panel) setSetting('notebooksWidth', parseInt(panel.style.width, 10));
-    };
-    document.addEventListener('mousemove', onMove);
-    document.addEventListener('mouseup', onUp);
-  });
-  grip.addEventListener('dblclick', () => {
-    if (!panel) return;
-    panel.style.width = '260px';
-    setSetting('notebooksWidth', 260);
-  });
-  return grip;
-}
-
 function showPanel() {
-  // Neben der Dokumentspalte, damit die Markdown-Leiste wie bei Tabellen erst rechts vom Panel beginnt
-  const anchor = document.getElementById('doc-column') || document.getElementById('workspace');
-  if (!anchor) return;
   const side = getSetting('notebookSide') === 'right' ? 'right' : 'left';
 
   panel = document.createElement('div');
   panel.className = 'side-panel notebooks-panel notebooks-' + side;
   panel.id = 'notebooks-panel';
-  const width = Number(getSetting('notebooksWidth')) || 260;
-  panel.style.width = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, width)) + 'px';
-  panel.appendChild(addResizer(side));
 
   const header = document.createElement('div');
   header.className = 'side-panel-header';
@@ -227,16 +162,15 @@ function showPanel() {
   listEl.style.cssText = 'overflow-y:auto;flex:1;';
   panel.appendChild(listEl);
 
-  if (side === 'left') anchor.parentNode.insertBefore(panel, anchor);
-  else anchor.parentNode.insertBefore(panel, anchor.nextSibling);
+  setUnit('notebooks', panel);
   execute('theme:apply-panels').catch(() => {});
   renderList();
 }
 
 function hidePanel() {
   if (panel) {
-    panel.remove();
     panel = null;
+    setUnit('notebooks', null);
   }
   syncWatchers(new Set());
 }

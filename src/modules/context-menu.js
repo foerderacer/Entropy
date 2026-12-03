@@ -11,11 +11,13 @@ export function initContextMenu() {
 }
 
 function handleContextMenu(e) {
-  const editorPane = document.getElementById('editor-pane');
-  const previewPane = document.getElementById('preview-pane');
-  const inEditor = editorPane?.contains(e.target);
-  const inPreview = previewPane?.contains(e.target);
-  if (!inEditor && !inPreview) return;
+  const inEditor = !!e.target.closest?.('.editor-pane');
+  const inPreview = !!e.target.closest?.('.preview-pane');
+  if (!inEditor && !inPreview) {
+    // Kein Browser-Menue (Zurueck, Vorwaerts, Stop, Neu laden); nur in Eingabefeldern bleibt es
+    if (!e.target.closest?.('input, textarea, select, [contenteditable="true"]')) e.preventDefault();
+    return;
+  }
   e.preventDefault();
   const ctx = detectContext(e.target, inPreview);
   showMenu(e.clientX, e.clientY, ctx);
