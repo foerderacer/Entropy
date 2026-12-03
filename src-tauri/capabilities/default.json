@@ -9,6 +9,8 @@
     "core:default",
     "dialog:allow-open",
     "dialog:allow-save",
+    "dialog:allow-ask",
+    "dialog:allow-message",
     "fs:allow-read",
     "fs:allow-write",
     "fs:allow-read-dir",

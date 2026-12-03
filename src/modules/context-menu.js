@@ -1,5 +1,6 @@
 import { execute } from '../command-bus.js';
 import { openImageWizard, openLinkWizard } from './insert-helpers.js';
+import { showMessage } from './dialogs.js';
 
 let menuEl = null;
 
@@ -65,9 +66,9 @@ async function pasteClipboardImage() {
         return;
       }
     }
-    globalThis.alert?.('Kein Bild in der Zwischenablage gefunden.');
+    showMessage('Kein Bild in der Zwischenablage gefunden.');
   } catch {
-    globalThis.alert?.('Kein Bild in der Zwischenablage gefunden.');
+    showMessage('Kein Bild in der Zwischenablage gefunden.');
   }
 }
 

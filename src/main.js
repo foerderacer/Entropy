@@ -35,6 +35,7 @@ import { initPlugins } from 'entropy:plugins';
 import { initFileOpen } from './modules/file-open.js';
 import { initViewer } from './modules/viewer.js';
 import { initMdHeader } from './modules/md-header.js';
+import { showMessage } from './modules/dialogs.js';
 
 const DEMO_CONTENT = `# Willkommen in Entropy
 
@@ -218,7 +219,7 @@ async function init() {
     const { getSetting } = await import('./modules/settings.js');
     const path = getSetting('tutorialFile');
     if (!path) {
-      globalThis.alert?.('Keine Tutorial-Datei konfiguriert. Bitte unter Extras → Einstellungen festlegen.');
+      showMessage('Keine Tutorial-Datei konfiguriert. Bitte unter Extras → Einstellungen festlegen.');
       return;
     }
     if (window.__TAURI_INTERNALS__) {

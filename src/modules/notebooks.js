@@ -3,6 +3,7 @@ import { getSetting, setSetting } from './settings.js';
 import { migrateNotebooks, addEntry, removeEntry, orderedEntries } from '../logic/notebook-model.js';
 import { baseName, fileIcon, isHiddenEntry, sortEntries, joinPath } from '../logic/file-types.js';
 import { showMenu, showMenuAt } from './popup-menu.js';
+import { showMessage } from './dialogs.js';
 
 const isTauri = () => !!window.__TAURI_INTERNALS__;
 
@@ -499,7 +500,7 @@ async function pickPaths(type) {
 async function promptAdd(nbIndex, type) {
   if (!isTauri()) {
     if (type === 'folder') {
-      globalThis.alert?.('Ordner hinzufuegen ist nur in der Desktop-App verfuegbar.');
+      showMessage('Ordner hinzufuegen ist nur in der Desktop-App verfuegbar.');
       return;
     }
     const tab = await execute('tabs:get-active');
@@ -559,7 +560,7 @@ function promptCreateNotebook() {
     });
   };
   const pick = async (type) => {
-    if (!isTauri()) { globalThis.alert?.('Nur in der Desktop-App verfuegbar.'); return; }
+    if (!isTauri()) { showMessage('Nur in der Desktop-App verfuegbar.'); return; }
     try {
       for (const path of await pickPaths(type)) {
         if (!pending.some(p => p.path === path)) pending.push({ type, path });
@@ -582,7 +583,7 @@ function promptCreateNotebook() {
     const name = input.value.trim();
     if (!name) { input.focus(); return; }
     if (getNotebooks().some(nb => nb.name === name)) {
-      globalThis.alert?.('Ein Notebook mit diesem Namen gibt es bereits.');
+      showMessage('Ein Notebook mit diesem Namen gibt es bereits.');
       return;
     }
     await execute('notebooks:create', name, pending);

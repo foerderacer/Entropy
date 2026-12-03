@@ -1,5 +1,6 @@
 import { register, execute, has } from '../command-bus.js';
 import { getSetting } from './settings.js';
+import { showMessage } from './dialogs.js';
 
 export function initNewFile() {
   register('file:new', async () => {
@@ -9,7 +10,7 @@ export function initNewFile() {
   register('file:new-from-template', async () => {
     const folder = getSetting('templateFolder');
     if (!folder) {
-      globalThis.alert?.('Kein Vorlagen-Ordner konfiguriert. Bitte unter Extras → Einstellungen festlegen.');
+      showMessage('Kein Vorlagen-Ordner konfiguriert. Bitte unter Extras → Einstellungen festlegen.');
       return;
     }
     const templates = await loadTemplates(folder);

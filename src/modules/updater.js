@@ -1,6 +1,7 @@
 import { register } from '../command-bus.js';
 import { getSetting } from './settings.js';
 import { UPDATER_ACTIVE } from '../edition.js';
+import { showMessage, askYesNo } from './dialogs.js';
 
 // Wartezeit nach dem Start, bevor leise nach Updates gesucht wird
 const STARTUP_DELAY_MS = 3000;
@@ -29,20 +30,20 @@ export async function checkOnStartup() {
     return;
   }
 
-  const confirmed = confirm(`Neue Version ${update.version} verfügbar, jetzt aktualisieren?`);
+  const confirmed = await askYesNo(`Neue Version ${update.version} verfügbar, jetzt aktualisieren?`);
   if (!confirmed) return;
   await update.downloadAndInstall();
-  showDialog('Aktualisierung installiert. Sie gilt ab dem nächsten Start von Entropy.');
+  await showDialog('Aktualisierung installiert. Sie gilt ab dem nächsten Start von Entropy.');
 }
 
 async function checkForUpdates() {
   if (!globalThis.window?.__TAURI_INTERNALS__) {
-    showDialog('Aktualisierungsprüfung ist nur in der installierten App verfügbar.');
+    await showDialog('Aktualisierungsprüfung ist nur in der installierten App verfügbar.');
     return;
   }
 
   if (!UPDATER_ACTIVE) {
-    showDialog('In der internen Fassung ist die Update-Funktion ausgeschaltet. Sie wird lokal gebaut und installiert.');
+    await showDialog('In der internen Fassung ist die Update-Funktion ausgeschaltet. Sie wird lokal gebaut und installiert.');
     return;
   }
 
@@ -51,31 +52,29 @@ async function checkForUpdates() {
     const update = await check();
 
     if (!update) {
-      showDialog('Entropy ist auf dem neuesten Stand.');
+      await showDialog('Entropy ist auf dem neuesten Stand.');
       return;
     }
 
     const notes = update.body ? `\n\nHinweise:\n${update.body}` : '';
-    const confirmed = confirm(
+    const confirmed = await askYesNo(
       `Version ${update.version} ist verfügbar.${notes}\n\nJetzt herunterladen und installieren?`
     );
 
     if (!confirmed) return;
 
     await update.downloadAndInstall();
-
-    showDialog('Aktualisierung installiert. Sie gilt ab dem nächsten Start von Entropy.');
+    await showDialog('Aktualisierung installiert. Sie gilt ab dem nächsten Start von Entropy.');
   } catch (err) {
     const msg = err?.message || String(err);
     if (msg.includes('No update available') || msg.includes('up to date')) {
-      showDialog('Entropy ist auf dem neuesten Stand.');
+      await showDialog('Entropy ist auf dem neuesten Stand.');
     } else {
-      showDialog(`Fehler bei der Aktualisierungsprüfung:\n${msg}`);
+      await showDialog(`Fehler bei der Aktualisierungsprüfung:\n${msg}`);
     }
   }
 }
 
 function showDialog(msg) {
-  // eslint-disable-next-line no-alert
-  globalThis.alert?.(msg) ?? console.log('[updater]', msg);
+  return showMessage(msg);
 }

@@ -5,6 +5,7 @@
 import { register, execute } from '../command-bus.js';
 import { fileKind, isEditorKind, baseName, dirName } from '../logic/file-types.js';
 import { showMenu } from './popup-menu.js';
+import { showMessage } from './dialogs.js';
 
 const isTauri = () => !!window.__TAURI_INTERNALS__;
 const invoke = (cmd, args) => window.__TAURI_INTERNALS__.invoke(cmd, args);
@@ -30,7 +31,7 @@ export function initFileOpen() {
     try {
       await invoke('open_default', { path });
     } catch (err) {
-      globalThis.alert?.('Datei konnte nicht geoeffnet werden: ' + err);
+      showMessage('Datei konnte nicht geoeffnet werden: ' + err);
     }
   });
 
@@ -56,7 +57,7 @@ export async function showOpenWithMenu(path, x, y) {
       items.push({
         label: app.name,
         action: () => invoke('open_with_app', { path, appId: app.id })
-          .catch(err => globalThis.alert?.('Programm konnte nicht gestartet werden: ' + err)),
+          .catch(err => showMessage('Programm konnte nicht gestartet werden: ' + err)),
       });
     }
   }

@@ -1,4 +1,5 @@
 import { register, execute } from '../command-bus.js';
+import { showMessage } from './dialogs.js';
 
 // ─── Reine Hilfsfunktionen (testbar) ────────────────────────────────────────
 
@@ -617,7 +618,7 @@ async function checkAndUpdateAll(mdPath) {
   }
 
   if (changed.length === 0) {
-    globalThis.alert?.('Alle Excel-Quellen sind aktuell.');
+    showMessage('Alle Excel-Quellen sind aktuell.');
     return;
   }
 

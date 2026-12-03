@@ -1,6 +1,7 @@
 import { register, execute } from '../command-bus.js';
 import { getSetting, setSetting } from './settings.js';
 import katex from 'katex';
+import { showMessage } from './dialogs.js';
 
 const STORAGE_KEY = 'formulaLibrary';
 
@@ -84,9 +85,9 @@ export function initFormulaLibrary() {
         if (!Array.isArray(imported)) throw new Error('Kein Array');
         const existing = loadLibrary();
         saveLibrary(mergeLibraries(existing, imported));
-        globalThis.alert?.(`${imported.length} Formeln importiert.`);
+        showMessage(`${imported.length} Formeln importiert.`);
       } catch (err) {
-        globalThis.alert?.('Import fehlgeschlagen: ' + err.message);
+        showMessage('Import fehlgeschlagen: ' + err.message);
       }
     });
     input.click();
@@ -151,7 +152,7 @@ function promptSaveFormula(prefillLatex) {
     const name = nameInput.value.trim();
     const latex = latexInput.value.trim();
     const cat = catInput.value.trim();
-    if (!name || !latex) { globalThis.alert?.('Name und LaTeX sind Pflichtfelder.'); return; }
+    if (!name || !latex) { showMessage('Name und LaTeX sind Pflichtfelder.'); return; }
     const entry = buildLibraryEntry(name, latex, cat);
     const existing = loadLibrary();
     saveLibrary([...existing, entry]);

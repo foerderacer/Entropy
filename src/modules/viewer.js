@@ -6,6 +6,7 @@
 import { register, execute } from '../command-bus.js';
 import { baseName, extOf } from '../logic/file-types.js';
 import { showOpenWithMenu } from './file-open.js';
+import { showMessage } from './dialogs.js';
 
 const isTauri = () => !!window.__TAURI_INTERNALS__;
 
@@ -250,7 +251,7 @@ function askSaveMode(inst) {
 
 async function save(inst) {
   if (inst.kind !== 'sheet' || !inst.impl) return;
-  if (!isTauri()) { globalThis.alert?.('Speichern ist nur in der Desktop-App verfuegbar.'); return; }
+  if (!isTauri()) { showMessage('Speichern ist nur in der Desktop-App verfuegbar.'); return; }
   inst.impl.commitEdit();
   if (!inst.saveChoice) {
     const choice = await askSaveMode(inst);
@@ -292,6 +293,6 @@ async function writeOut(inst, path) {
     setTimeout(() => { if (!inst.dirty) inst.status.textContent = ''; }, 2000);
   } catch (err) {
     inst.status.textContent = 'Speichern fehlgeschlagen';
-    globalThis.alert?.('Speichern fehlgeschlagen: ' + (err?.message || err));
+    showMessage('Speichern fehlgeschlagen: ' + (err?.message || err));
   }
 }
