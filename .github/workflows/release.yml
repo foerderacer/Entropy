@@ -107,7 +107,8 @@ jobs:
       - name: Tests
         run: npm test
 
-      - name: Bauen und hochladen
+      - name: Bauen und hochladen (Windows, macOS)
+        if: matrix.platform != 'ubuntu-22.04'
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -117,6 +118,39 @@ jobs:
           releaseId: ${{ needs.create-release.outputs.release_id }}
           includeUpdaterJson: false
           args: ${{ matrix.args }}
+
+      # Linux: Das AppImage bringt sonst eigene libwayland-*-Bibliotheken mit. Auf
+      # neueren Systemen (z. B. Ubuntu 26.04) passen sie nicht zur Grafik des
+      # Systems ("Could not create default EGL display"), das Fenster bleibt leer.
+      # Deshalb: bauen, die Bibliotheken entfernen, neu packen, neu signieren.
+      - name: Bauen und hochladen (Linux, AppImage ohne libwayland)
+        if: matrix.platform == 'ubuntu-22.04'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
+        run: |
+          set -euo pipefail
+          npm run tauri build -- --bundles appimage
+          cd src-tauri/target/release/bundle/appimage
+          SRC=$(ls *.AppImage | head -n1)
+          ./"$SRC" --appimage-extract > /dev/null
+          ls squashfs-root/usr/lib | grep -i wayland || true
+          rm -f squashfs-root/usr/lib/libwayland-*.so*
+          rm -f "$SRC" "$SRC.sig"
+          wget -q -O appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool
+          ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 ./appimagetool squashfs-root "$SRC"
+          npx tauri signer sign -k "$TAURI_SIGNING_PRIVATE_KEY" -p "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" "$SRC"
+          NAME="${SRC// /.}"
+          for f in "$NAME" "$NAME.sig"; do
+            [ "$f" = "$NAME" ] && cp "$SRC" "$f" || cp "$SRC.sig" "$f"
+            gh api --method POST -H "Content-Type: application/octet-stream" --input "$f" \
+              "https://uploads.github.com/repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets?name=$f" > /dev/null
+            echo "hochgeladen: $f"
+          done
 
   update-list:
     name: Update-Liste (latest.json)

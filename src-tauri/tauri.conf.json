@@ -2,7 +2,7 @@
   "$schema": "https://raw.githubusercontent.com/nicedoc/tauri/v2/crates/tauri-cli/schema.json",
   "productName": "Entropy Lite",
   "mainBinaryName": "entropy-lite",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "identifier": "de.foerderacer.entropylite",
   "build": {
     "frontendDist": "../dist",
