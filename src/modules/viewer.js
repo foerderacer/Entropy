@@ -1,0 +1,297 @@
+// Viewer-Tabs fuer Dateien, die nicht im Markdown-Editor laufen (PDF, Tabellen).
+// Jeder Tab behaelt seine Instanz, damit ungespeicherte Aenderungen beim
+// Tab-Wechsel erhalten bleiben. Geoeffnete Dateien werden beobachtet und bei
+// Aenderung auf der Platte neu geladen.
+
+import { register, execute } from '../command-bus.js';
+import { baseName, extOf } from '../logic/file-types.js';
+import { showOpenWithMenu } from './file-open.js';
+
+const isTauri = () => !!window.__TAURI_INTERNALS__;
+
+let pane = null;
+let shown = false;
+let activeId = null;
+const instances = new Map();
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+export function initViewer() {
+  const workspace = document.getElementById('workspace');
+  pane = el('div');
+  pane.id = 'viewer-pane';
+  pane.style.display = 'none';
+  workspace.appendChild(pane);
+
+  register('viewer:show', async (tab) => {
+    if (!shown) {
+      for (const id of ['editor-pane', 'divider', 'preview-pane']) {
+        const e = document.getElementById(id);
+        if (e) e.style.display = 'none';
+      }
+      pane.style.display = 'flex';
+      for (const id of ['md-header', 'icon-toolbar']) document.getElementById(id)?.classList.add('viewer-hidden');
+      shown = true;
+    }
+    for (const inst of instances.values()) inst.root.style.display = 'none';
+    activeId = tab.id;
+    let inst = instances.get(tab.id);
+    if (!inst) {
+      inst = createInstance(tab);
+      instances.set(tab.id, inst);
+    }
+    inst.root.style.display = 'flex';
+  });
+
+  register('viewer:hide', async () => {
+    if (!shown) return;
+    pane.style.display = 'none';
+    for (const id of ['md-header', 'icon-toolbar']) document.getElementById(id)?.classList.remove('viewer-hidden');
+    shown = false;
+    activeId = null;
+    const mode = await execute('view:get-mode').catch(() => 'split');
+    await execute('view:set-mode', mode).catch(() => {});
+  });
+
+  register('viewer:can-close', async (tabId) => {
+    const inst = instances.get(tabId);
+    if (!inst || !inst.dirty) return true;
+    return !!globalThis.confirm?.(`"${inst.name}" hat ungespeicherte Aenderungen. Trotzdem schliessen?`);
+  });
+
+  register('viewer:close', async (tabId) => {
+    const inst = instances.get(tabId);
+    if (!inst) return;
+    inst.unwatch?.();
+    inst.impl?.destroy();
+    inst.root.remove();
+    instances.delete(tabId);
+  });
+
+  register('viewer:save', async () => {
+    const inst = instances.get(activeId);
+    if (inst) await save(inst);
+  });
+
+  register('viewer:is-active', async () => shown);
+}
+
+// ---------- Instanz ----------
+
+function createInstance(tab) {
+  const inst = {
+    tabId: tab.id,
+    path: tab.meta.path || null,
+    name: tab.name,
+    kind: tab.meta.viewer,
+    bytes: tab.meta.bytes || null,
+    dirty: false,
+    saveChoice: null,
+    ignoreUntil: 0,
+  };
+  const root = el('div', 'viewer-instance');
+  inst.root = root;
+
+  const bar = el('div', 'viewer-bar');
+  inst.title = el('span', 'viewer-title', inst.name);
+  inst.title.title = inst.path || inst.name;
+  bar.appendChild(inst.title);
+  inst.status = el('span', 'viewer-status');
+  bar.appendChild(inst.status);
+  const spacer = el('span', 'viewer-spacer');
+  bar.appendChild(spacer);
+  const button = (label, title, fn) => {
+    const b = el('button', 'sheet-btn', label);
+    b.title = title;
+    b.addEventListener('click', fn);
+    bar.appendChild(b);
+    return b;
+  };
+  if (inst.kind === 'sheet') inst.saveBtn = button('Speichern', 'Speichern (Strg+S)', () => save(inst));
+  button('Neu laden', 'Datei neu von der Platte laden', () => reload(inst, true));
+  button('Oeffnen mit ▾', 'In einem anderen Programm oeffnen', (e) => {
+    if (!inst.path) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    showOpenWithMenu(inst.path, r.left, r.bottom + 2);
+  });
+  root.appendChild(bar);
+
+  inst.banner = el('div', 'viewer-banner');
+  inst.banner.style.display = 'none';
+  root.appendChild(inst.banner);
+
+  inst.body = el('div', 'viewer-body');
+  root.appendChild(inst.body);
+  pane.appendChild(root);
+
+  open(inst).catch(err => showError(inst, err));
+  return inst;
+}
+
+function showError(inst, err) {
+  inst.body.textContent = '';
+  const box = el('div', 'viewer-error');
+  box.textContent = 'Datei konnte nicht geladen werden: ' + (err?.message || err);
+  inst.body.appendChild(box);
+}
+
+async function readBytes(inst) {
+  if (inst.bytes && !inst.path) return inst.bytes;
+  if (!inst.path || !isTauri()) throw new Error('Nur in der Desktop-App verfuegbar');
+  const { readFile } = await import(/* @vite-ignore */ '@tauri-apps/plugin-fs');
+  return readFile(inst.path);
+}
+
+async function open(inst) {
+  inst.status.textContent = 'Laedt ...';
+  const bytes = await readBytes(inst);
+  if (inst.kind === 'pdf') {
+    const { PdfViewer } = await import('./viewers/pdf-viewer.js');
+    inst.impl = new PdfViewer(inst.body);
+    await inst.impl.load(bytes);
+  } else {
+    const [{ SheetEditor }, io] = await Promise.all([
+      import('./viewers/sheet-editor.js'),
+      import('./viewers/sheet-io.js'),
+    ]);
+    inst.io = io;
+    const wb = await io.loadWorkbook(inst.path || inst.name, bytes);
+    inst.impl = new SheetEditor(inst.body, wb, {
+      onDirty: () => setDirty(inst, true),
+      onSave: () => save(inst),
+    });
+  }
+  inst.status.textContent = '';
+  await watchFile(inst);
+}
+
+async function reload(inst, askIfDirty) {
+  if (inst.dirty && askIfDirty && !globalThis.confirm?.('Ungespeicherte Aenderungen verwerfen und neu laden?')) return;
+  try {
+    const bytes = await readBytes(inst);
+    if (inst.kind === 'pdf') await inst.impl.load(bytes);
+    else inst.impl.replaceWorkbook(await inst.io.loadWorkbook(inst.path, bytes));
+    setDirty(inst, false);
+    inst.banner.style.display = 'none';
+  } catch (err) {
+    inst.status.textContent = 'Neu laden fehlgeschlagen';
+    console.error(err);
+  }
+}
+
+function setDirty(inst, dirty) {
+  inst.dirty = dirty;
+  inst.status.textContent = dirty ? 'geaendert' : '';
+  inst.title.classList.toggle('dirty', dirty);
+}
+
+// ---------- Beobachten ----------
+
+async function watchFile(inst) {
+  if (!isTauri() || !inst.path) return;
+  inst.unwatch?.();
+  inst.unwatch = null;
+  try {
+    const { watch } = await import(/* @vite-ignore */ '@tauri-apps/plugin-fs');
+    inst.unwatch = await watch(inst.path, (event) => {
+      if (Date.now() < inst.ignoreUntil) return;
+      const t = event?.type;
+      if (t && typeof t === 'object' && 'access' in t) return;
+      onExternalChange(inst);
+    }, { delayMs: 400 });
+  } catch (err) {
+    console.warn('Datei kann nicht beobachtet werden:', err);
+  }
+}
+
+function onExternalChange(inst) {
+  if (!inst.dirty) { reload(inst, false); return; }
+  inst.banner.textContent = 'Die Datei wurde ausserhalb von Entropy geaendert. ';
+  const btnReload = el('button', 'sheet-btn', 'Neu laden (eigene Aenderungen verwerfen)');
+  btnReload.addEventListener('click', () => reload(inst, false));
+  const btnIgnore = el('button', 'sheet-btn', 'Ignorieren');
+  btnIgnore.addEventListener('click', () => { inst.banner.style.display = 'none'; });
+  inst.banner.append(btnReload, btnIgnore);
+  inst.banner.style.display = 'flex';
+}
+
+// ---------- Speichern (Variante A: Warnung beim ersten Speichern) ----------
+
+function askSaveMode(inst) {
+  return new Promise((resolve) => {
+    const overlay = el('div', 'modal-overlay');
+    const modal = el('div', 'modal modal-medium');
+    modal.appendChild(el('h3', '', 'Speichern'));
+    const p = el('p', 'viewer-save-hint');
+    p.textContent = 'Entropy bearbeitet nur die Grundfunktionen. ' + inst.io.saveLossHint(inst.impl.wb.source.type)
+      + ' Soll die Originaldatei ueberschrieben oder eine Kopie gespeichert werden?';
+    modal.appendChild(p);
+    const actions = el('div', 'modal-actions');
+    const done = (v) => { overlay.remove(); resolve(v); };
+    const cancel = el('button', '', 'Abbrechen');
+    cancel.addEventListener('click', () => done(null));
+    const copy = el('button', '', 'Als Kopie speichern ...');
+    copy.addEventListener('click', () => done('copy'));
+    const over = el('button', 'primary', 'Ueberschreiben');
+    over.addEventListener('click', () => done('overwrite'));
+    actions.append(cancel, copy, over);
+    modal.appendChild(actions);
+    overlay.appendChild(modal);
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) done(null); });
+    document.body.appendChild(overlay);
+    over.focus();
+  });
+}
+
+async function save(inst) {
+  if (inst.kind !== 'sheet' || !inst.impl) return;
+  if (!isTauri()) { globalThis.alert?.('Speichern ist nur in der Desktop-App verfuegbar.'); return; }
+  inst.impl.commitEdit();
+  if (!inst.saveChoice) {
+    const choice = await askSaveMode(inst);
+    if (!choice) return;
+    if (choice === 'copy') {
+      const { save: saveDialog } = await import(/* @vite-ignore */ '@tauri-apps/plugin-dialog');
+      const ext = extOf(inst.path);
+      const target = await saveDialog({
+        defaultPath: inst.path.replace(/(\.[^./\\]+)$/, ' (Kopie)$1'),
+        filters: [{ name: ext.toUpperCase(), extensions: [ext] }],
+      });
+      if (!target) return;
+      await writeOut(inst, target);
+      inst.path = target;
+      inst.name = baseName(target);
+      inst.title.textContent = inst.name;
+      inst.title.title = target;
+      await execute('tabs:rename', inst.tabId, inst.name, target).catch(() => {});
+      await watchFile(inst);
+    } else {
+      await writeOut(inst, inst.path);
+    }
+    inst.saveChoice = 'ok';
+    return;
+  }
+  await writeOut(inst, inst.path);
+}
+
+async function writeOut(inst, path) {
+  try {
+    inst.status.textContent = 'Speichert ...';
+    const bytes = await inst.io.saveWorkbook(inst.impl.wb, inst.impl.computeValue);
+    const { writeFile } = await import(/* @vite-ignore */ '@tauri-apps/plugin-fs');
+    inst.ignoreUntil = Date.now() + 2000;
+    await writeFile(path, bytes);
+    inst.ignoreUntil = Date.now() + 1500;
+    setDirty(inst, false);
+    inst.status.textContent = 'Gespeichert';
+    setTimeout(() => { if (!inst.dirty) inst.status.textContent = ''; }, 2000);
+  } catch (err) {
+    inst.status.textContent = 'Speichern fehlgeschlagen';
+    globalThis.alert?.('Speichern fehlgeschlagen: ' + (err?.message || err));
+  }
+}

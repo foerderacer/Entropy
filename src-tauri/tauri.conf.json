@@ -1,0 +1,99 @@
+{
+  "$schema": "https://raw.githubusercontent.com/nicedoc/tauri/v2/crates/tauri-cli/schema.json",
+  "productName": "Entropy Lite",
+  "mainBinaryName": "entropy-lite",
+  "version": "1.0.0",
+  "identifier": "de.foerderacer.entropylite",
+  "build": {
+    "frontendDist": "../dist",
+    "devUrl": "http://localhost:1421",
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "create": false,
+        "title": "Entropy Lite",
+        "width": 1200,
+        "height": 800,
+        "resizable": true,
+        "fullscreen": false
+      }
+    ],
+    "security": {
+      "csp": null,
+      "capabilities": [
+        "default"
+      ]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "appimage",
+      "nsis",
+      "app",
+      "dmg"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "copyright": "© 2026 Lucas Hummel, Lizenz AGPL-3.0",
+    "category": "Productivity",
+    "fileAssociations": [
+      {
+        "ext": [
+          "md",
+          "markdown"
+        ],
+        "mimeType": "text/markdown",
+        "name": "Markdown"
+      }
+    ],
+    "shortDescription": "Markdown-Editor und -Viewer",
+    "longDescription": "Entropy Lite: ein eigenstaendiges Programm zum Lesen und Bearbeiten von Markdown-Dokumenten fuer Windows, macOS und Linux.",
+    "linux": {
+      "deb": {
+        "depends": []
+      },
+      "appimage": {
+        "bundleMediaFramework": false
+      }
+    },
+    "windows": {
+      "nsis": {
+        "languages": [
+          "German",
+          "English"
+        ],
+        "installMode": "currentUser"
+      }
+    },
+    "macOS": {
+      "minimumSystemVersion": "10.15",
+      "signingIdentity": "-"
+    },
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "dialog": null,
+    "fs": {
+      "requireLiteralLeadingDot": false
+    },
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDhBNkNCQjhBQzA5REQ2MDUKUldRRjFwM0FpcnRzaWtrSDJ0QTViUHhKVWFOSXRXeDRxcDlUN3ZrVmh6OHZ1ZXlYcExpVUJNWTAK",
+      "endpoints": [
+        "https://github.com/foerderacer/Entropy/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
+}

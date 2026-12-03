@@ -1,0 +1,160 @@
+# Release von Entropy Lite.
+# Eine Versions-Markierung (Tag vX.Y.Z) startet den Bau fuer Linux (AppImage),
+# Windows (Installer) und macOS (App). Ergebnis ist ein Entwurf (Draft) unter
+# "Releases". Erst wenn der Entwurf von Hand veroeffentlicht wird, sehen die
+# installierten Programme das Update (latest.json zeigt nur auf veroeffentlichte
+# Releases).
+#
+# Benoetigte Geheimnisse (Settings -> Secrets and variables -> Actions):
+#   TAURI_SIGNING_PRIVATE_KEY           Inhalt der privaten Signatur-Datei
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  Passwort dazu (darf leer sein)
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+jobs:
+  create-release:
+    name: Entwurf anlegen
+    runs-on: ubuntu-latest
+    outputs:
+      release_id: ${{ steps.release.outputs.id }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Versionsnummer pruefen (Tag = package.json = tauri.conf.json = Cargo.toml)
+        shell: bash
+        run: |
+          TAG_VER="${GITHUB_REF_NAME#v}"
+          PKG_VER=$(node -p "require('./package.json').version")
+          CONF_VER=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          CARGO_VER=$(grep -m1 '^version = "' src-tauri/Cargo.toml | sed -E 's/version = "([^"]+)"/\1/')
+          echo "Tag $TAG_VER | package.json $PKG_VER | tauri.conf.json $CONF_VER | Cargo.toml $CARGO_VER"
+          if [ "$TAG_VER" != "$PKG_VER" ] || [ "$TAG_VER" != "$CONF_VER" ] || [ "$TAG_VER" != "$CARGO_VER" ]; then
+            echo "::error::Versionsnummern stimmen nicht ueberein."
+            exit 1
+          fi
+
+      - name: Signatur-Schluessel vorhanden?
+        env:
+          HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+        run: |
+          if [ "$HAS_KEY" != "true" ]; then
+            echo "::error::Geheimnis TAURI_SIGNING_PRIVATE_KEY fehlt (Settings -> Secrets and variables -> Actions)."
+            exit 1
+          fi
+
+      - name: Entwurf anlegen
+        id: release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          gh release create "$GITHUB_REF_NAME" --draft --title "Entropy Lite $VER" --notes-file docs/release-notes.md
+          ID=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=20" --jq ".[] | select(.tag_name == \"$GITHUB_REF_NAME\") | .id" | head -n1)
+          echo "id=$ID" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Bauen (${{ matrix.name }})
+    needs: create-release
+    runs-on: ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            platform: ubuntu-22.04
+            args: "--bundles appimage"
+          - name: Windows
+            platform: windows-latest
+            args: "--bundles nsis"
+          - name: macOS
+            platform: macos-latest
+            args: "--target universal-apple-darwin --bundles app,dmg"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux-Pakete
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri -> target"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Abhaengigkeiten
+        run: npm ci
+
+      - name: Tests
+        run: npm test
+
+      - name: Bauen und hochladen
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          releaseId: ${{ needs.create-release.outputs.release_id }}
+          includeUpdaterJson: false
+          args: ${{ matrix.args }}
+
+  update-list:
+    name: Update-Liste (latest.json)
+    needs: [create-release, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: latest.json aus den Signaturen erzeugen und hochladen
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          node -e '
+            const { execFileSync } = require("child_process");
+            const fs = require("fs");
+            const { RELEASE_ID: id, REPO: repo, TAG: tag } = process.env;
+            const gh = (...a) => execFileSync("gh", a, { encoding: "utf8" });
+            const release = JSON.parse(gh("api", `/repos/${repo}/releases/${id}`));
+            const assets = release.assets || [];
+            const byName = new Map(assets.map((a) => [a.name, a]));
+            const platforms = {};
+            for (const sig of assets.filter((a) => a.name.endsWith(".sig"))) {
+              const name = sig.name.slice(0, -4);
+              const bundle = byName.get(name);
+              if (!bundle) throw new Error(`Signatur ${sig.name} ohne Paket ${name}`);
+              const signature = gh("api", "-H", "Accept: application/octet-stream", `/repos/${repo}/releases/assets/${sig.id}`).trim();
+              const entry = { signature, url: `https://github.com/${repo}/releases/download/${tag}/${encodeURIComponent(name)}` };
+              const lower = name.toLowerCase();
+              if (lower.endsWith(".appimage")) platforms["linux-x86_64"] = entry;
+              else if (lower.endsWith("-setup.exe")) platforms["windows-x86_64"] = entry;
+              else if (lower.endsWith(".app.tar.gz")) { platforms["darwin-aarch64"] = entry; platforms["darwin-x86_64"] = entry; }
+            }
+            for (const p of ["linux-x86_64", "windows-x86_64", "darwin-aarch64"]) {
+              if (!platforms[p]) throw new Error(`latest.json: Eintrag ${p} fehlt`);
+            }
+            const manifest = { version: tag.replace(/^v/, ""), notes: release.body || "", pub_date: new Date().toISOString(), platforms };
+            fs.writeFileSync("latest.json", JSON.stringify(manifest, null, 2) + "\n");
+            console.log(JSON.stringify(manifest, null, 2));
+            const old = byName.get("latest.json");
+            if (old) gh("api", "-X", "DELETE", `/repos/${repo}/releases/assets/${old.id}`);
+            gh("api", "--method", "POST", "-H", "Content-Type: application/json", "--input", "latest.json",
+               `https://uploads.github.com/repos/${repo}/releases/${id}/assets?name=latest.json`);
+          '
