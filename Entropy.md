@@ -1,6 +1,6 @@
 # Entropy.md
 
-> **Typ:** baustein · **Zuordnung:** 03_Entropy / 02_tool · **Stand:** 2026-10-31 · **Autoren:** Lucas Hummel
+> **Typ:** baustein · **Zuordnung:** 03_Entropy / 02_tool · **Stand:** 2026-12-03 · **Autoren:** Lucas Hummel
 >
 > Technische Dokumentation von Entropy Lite (Entropy Core).
 > Beschreibt Aufbau, Verzeichnisstruktur, Bauen, Starten und Benutzen.
@@ -66,15 +66,14 @@ Die Anwendung zeigt eine geteilte Ansicht: Texteditor links, gerenderte Vorschau
       editor.js            — CodeMirror-6-Integration, Wrap/Prefix-Befehle, move-line-Befehle (Alt+Shift+Pfeil)
       renderer.js          — markdown-it + KaTeX + highlight.js + Fussnoten + Mermaid
       sync-scroll.js       — Synchrones Scrollen Editor -> Vorschau
-      toolbar.js           — Oberes Menue (nur allgemeine Funktionen aus logic/menus.js) + globale Tastenkuerzel; Markdown-Kuerzel nur bei Markdown-Tab
+      toolbar.js           — Oberes Menue (nur allgemeine Funktionen aus logic/menus.js) + Menue "Plugins" (registerExtraGroup, flach oder Untermenues) + globale Tastenkuerzel; Markdown-Kuerzel nur bei Markdown-Tab
       md-header.js         — Markdown-Kopfzeile: Dateiname, Menues aus logic/menus.js (MD_MENUS), Oeffnen mit; view:cycle-split
       settings.js          — localStorage-Einstellungen (inkl. templateFolder, tocSide, editorZoom, formulaLibrary)
-      theme.js             — Dark/Light/System + Per-Panel-Theming
+      theme.js             — Themen pro Bereich: Header (Wurzel), Notebook, Editor, Vorschau (.theme-area)
       shortcuts.js         — Globale Tastenkuerzel (von toolbar.js genutzt, Erweiterungen pruefen dagegen)
       zoom.js              — Drei-Ebenen-Zoom: global, Panel (Strg+Shift+Plus/Minus), Einstellungen
       toc.js               — Inhaltsverzeichnis als Seitenpanel (links/rechts, tocSide-Setting)
       tabs.js              — Reiter mit Dateiverlauf; Viewer-Tabs (meta.viewer) schalten auf viewer.js um; Reiterleiste = #tab-bar-actions (Notebook-Knopf) + .tab-list
-      file-tree.js         — Ordnerbaum-Seitenpanel; Klick oeffnet ueber files:open
       file-open.js         — Gemeinsamer Einstieg files:open (Editor, Viewer, Standardprogramm) + Menue "Oeffnen mit ..."
       viewer.js            — Viewer-Tabs fuer PDF und Tabellen: Leiste, Neu laden, Datei beobachten, Speichern nach Variante A
       popup-menu.js        — Kleines Popup-Menue (Viewer, Tabellen-Editor, Notebook-Baum)
@@ -84,7 +83,7 @@ Die Anwendung zeigt eine geteilte Ansicht: Texteditor links, gerenderte Vorschau
         sheet-io.js          — Laden/Speichern: xlsx (ExcelJS), xls/ods (SheetJS), csv (eigener Parser)
       doc-hierarchy.js     — Dokument-Hierarchie-Navigation
       insert-helpers.js    — Schreibhilfen + Link-Wizard (#link-wizard) + Bild-Wizard (#image-wizard) + H1-H6 + format:list + Clipboard-Paste (Bild per Strg+V → Bild-Wizard) (NICHT durch Nutzer geprueft — Wizards)
-      auto-save.js         — Automatisches Speichern
+      auto-save.js         — Automatisches Speichern; ohne Speicherort kein Schreiben, "ungespeichert" erst nach Erfolg zurueckgesetzt
       export-html.js       — HTML-Ausgabe
       export-pdf.js        — PDF-Export und Drucken
       updater.js           — Selbstaktualisierung: beim Start leise pruefen, Auto-Update an = still installieren, aus = nachfragen; Menue "Updates pruefen"
@@ -98,7 +97,7 @@ Die Anwendung zeigt eine geteilte Ansicht: Texteditor links, gerenderte Vorschau
       footnote-tool.js     — Fussnoten einfuegen und verwalten
       notebooks.js         — Notebooks-Seitenpanel: Dateien und Ordner, Ordner als Baum, Live-Abgleich ueber fs.watch; Seite (notebookSide), ziehbare Breite (notebooksWidth), Zustand (notebooksVisible), Ordner-Knopf in der Reiterleiste
       status-bar.js        — Untere Statusleiste: Zoom/Theme/Split/TOC/Outline-Buttons + Statistik (NICHT durch Nutzer geprueft)
-      new-file.js          — Neue Datei (file:new) und Neue aus Vorlage mit Template-Picker (NICHT durch Nutzer geprueft)
+      new-file.js          — Neue Datei (file:new), Neue aus Vorlage mit Template-Picker, Speichern unter (file:save-as, Ordner aus notebookLastFolder)
       drag-drop.js         — Drag & Drop auf Editor/Vorschau: Bild → Bild-Wizard, .md → neuer Tab, Excel → Event, URL → Link-Wizard (NICHT durch Nutzer geprueft)
       outline-numbering.js — Automatische Nummerierung: 4 Schemata, Enter/Tab/Backspace, Schema-Dropdown in Icon-Toolbar (NICHT durch Nutzer geprueft)
       formula-library.js   — Formel-Bibliothek: Speichern/Suchen/Bearbeiten/Export/Import via localStorage (NICHT durch Nutzer geprueft)
@@ -113,6 +112,7 @@ Die Anwendung zeigt eine geteilte Ansicht: Texteditor links, gerenderte Vorschau
     src/
       main.rs              — Einstiegspunkt, Plugins (dialog, fs mit watch, persisted-scope, updater)
       open_with.rs         — Befehle open_default, list_open_with_apps, open_with_app, open_with_dialog
+      display_backend.rs   — AppImage unter Linux: Wayland statt X11, Wahl pro Version, Kompatibilitaetsmodus
 ```
 
 #### 2.2 Bauen und Starten
@@ -187,6 +187,7 @@ Stufe 0 bietet:
 
 ### 3 Historie
 
+- **2026-12-03 · v1.0.3:** Neu `display_backend.rs` (vor GTK-Start in `main.rs`: unter Wayland `GDK_BACKEND=x11` des AppImage-Hooks aufheben; Zustand `testing`/`wayland`/`x11` pro Version in `display-backend.json`, Oberflaeche meldet `display_backend_ready`, Notschalter `display_backend_set_compat`). Menue "Plugins": `buildPluginItems` in `logic/menus.js`, Einstellung `pluginMenuStyle` (`flat`/`submenu`), `toolbar:refresh`. Themen: `headerTheme`, `notebookTheme`, `editorTheme`, `previewTheme` (Standard hell/hell/dunkel/dunkel), Befehl `theme:open-settings` ersetzt `theme:cycle`, globale Einstellung `theme` entfaellt. `file-tree.js` und Strg+J entfernt. Speichern: `file:save` ohne Pfad ruft `file:save-as`; `viewer:save-as` fuer Tabellen und PDF; `auto-save:mark-clean`; Notebook merkt `notebookLastFolder`. Neuer Test `plugin-menu.test.js`, 417 Tests.
 - **2026-10-31 · v0.2.0:** Version 0.2.0 in `package.json`, `tauri.conf.json`, `Cargo.toml`. `main.rs` erzeugt das Hauptfenster selbst (`"create": false` in `tauri.conf.json`) mit dem Titel "Entropy — Anton — <version>" aus `package_info()`, Dev-Build mit "(dev)". Ein spaeteres `set_title` erreichte unter Wayland die Titelleiste nicht. Bundle- und Installationspfade oben auf `<version>` umgestellt.
 - **2026-10-31:** `zoom.js` (Panes rechnen globalen Zoom mal Panel-Zoom), `editor.js` (Schrift relativ), `renderer.js` (Ueberschriften-IDs, Anker-Klick). 758 Tests.
 - **2026-10-31:** Menuezeile: Hoehe 32 px, `.toolbar-trigger` mit `appearance: none`, fester Hoehe und `line-height: 1`; gleiche Absicherung fuer `.sheet-btn`, `.icon-tool-btn`, `.tab-bar-btn`. Behebt zu grossen Abstand oben in der Desktop-App. Durch Nutzer bestaetigt.
