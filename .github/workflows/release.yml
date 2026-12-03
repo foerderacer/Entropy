@@ -139,6 +139,7 @@ jobs:
           ./"$SRC" --appimage-extract > /dev/null
           ls squashfs-root/usr/lib | grep -i wayland || true
           rm -f squashfs-root/usr/lib/libwayland-*.so*
+          chmod -R a+rX squashfs-root
           rm -f "$SRC" "$SRC.sig"
           wget -q -O appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x appimagetool
