@@ -7,11 +7,14 @@ import { register, execute } from '../command-bus.js';
 import { baseName, extOf } from '../logic/file-types.js';
 import { showOpenWithMenu } from './file-open.js';
 import { showMessage } from './dialogs.js';
-import { getActiveArea } from './area-registry.js';
+import { getActiveArea, findTab } from './area-registry.js';
+import { setupBarOverflow } from './bar-overflow.js';
 
 const isTauri = () => !!window.__TAURI_INTERNALS__;
 
 const instances = new Map();
+
+const tabZoom = (inst) => findTab(inst.tabId)?.zoom ?? 100;
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -62,9 +65,10 @@ export function createViewer(area) {
       pane.appendChild(inst.root);
     },
 
+    /** Jede Instanz bekommt den Zoom ihres eigenen Reiters. */
     applyZoom() {
       for (const inst of instances.values()) {
-        if (inst.area === area) inst.impl?.setZoomPercent?.(area.zoom);
+        if (inst.area === area) inst.impl?.setZoomPercent?.(tabZoom(inst));
       }
     },
   };
@@ -132,11 +136,13 @@ function createInstance(tab, area) {
   bar.appendChild(inst.status);
   const spacer = el('span', 'viewer-spacer');
   bar.appendChild(spacer);
+  const overflow = [];
   const button = (label, title, fn) => {
     const b = el('button', 'sheet-btn', label);
     b.title = title;
     b.addEventListener('click', fn);
     bar.appendChild(b);
+    overflow.push({ el: b, menuItem: (anchor) => ({ label: label.replace(/ ▾$/, ''), action: () => fn({ currentTarget: anchor }) }) });
     return b;
   };
   if (inst.kind === 'sheet') inst.saveBtn = button('Speichern', 'Speichern (Strg+S)', () => save(inst));
@@ -147,6 +153,7 @@ function createInstance(tab, area) {
     showOpenWithMenu(inst.path, r.left, r.bottom + 2);
   });
   root.appendChild(bar);
+  inst.fitBar = setupBarOverflow(bar, overflow);
 
   inst.banner = el('div', 'viewer-banner');
   inst.banner.style.display = 'none';
@@ -179,8 +186,8 @@ async function open(inst) {
   const bytes = await readBytes(inst);
   if (inst.kind === 'pdf') {
     const { PdfViewer } = await import('./viewers/pdf-viewer.js');
-    inst.impl = new PdfViewer(inst.body, { onFitZoom: (pct) => inst.area.setZoom(pct) });
-    inst.impl.setZoomPercent(inst.area.zoom, false);
+    inst.impl = new PdfViewer(inst.body, { onFitZoom: (pct) => inst.area.setZoom(pct, true, findTab(inst.tabId)) });
+    inst.impl.setZoomPercent(tabZoom(inst), false);
     await inst.impl.load(bytes);
   } else {
     const [{ SheetEditor }, io] = await Promise.all([
@@ -193,7 +200,7 @@ async function open(inst) {
       onDirty: () => setDirty(inst, true),
       onSave: () => save(inst),
     });
-    inst.impl.setZoomPercent(inst.area.zoom);
+    inst.impl.setZoomPercent(tabZoom(inst));
   }
   inst.status.textContent = '';
   await watchFile(inst);
@@ -206,7 +213,7 @@ async function reload(inst, askIfDirty) {
     if (inst.kind === 'pdf') await inst.impl.load(bytes);
     else {
       inst.impl.replaceWorkbook(await inst.io.loadWorkbook(inst.path, bytes));
-      inst.impl.setZoomPercent(inst.area.zoom);
+      inst.impl.setZoomPercent(tabZoom(inst));
     }
     setDirty(inst, false);
     inst.banner.style.display = 'none';

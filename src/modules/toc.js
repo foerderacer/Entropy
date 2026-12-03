@@ -2,12 +2,14 @@ import { register, execute } from '../command-bus.js';
 import { extractHeadings } from '../logic/headings.js';
 import { getSetting, setSetting } from './settings.js';
 import { getActiveArea, activeTabOf, isViewerTab } from './area-registry.js';
-import { setUnit, buildUnitControls, beginTocDrag, setTocEdge, updateToggleButtons } from './dock.js';
+import { setUnit, buildCloseButton, beginTocDrag, setTocEdge, updateToggleButtons } from './dock.js';
 
-// Inhaltsverzeichnis: andockbare Einheit (links, rechts, oben, unten). Zeigt die
-// Ueberschriften der Markdown-Datei im aktiven Bereich und aktualisiert sich bei
-// neuer Datei, Reiter- oder Bereichswechsel und geaenderten Ueberschriften.
-// Bei PDF und Tabellen blendet es sich aus und kommt zurueck, wenn es vorher an war.
+// Content (frueher Inhaltsverzeichnis): Einheit links oder rechts, per Ziehen der Kopfzeile
+// verschiebbar. Zeigt die Ueberschriften der Markdown-Datei im aktiven Bereich und
+// aktualisiert sich bei neuer Datei, Reiter- oder Bereichswechsel und geaenderten
+// Ueberschriften. Bei PDF und Tabellen blendet es sich aus und kommt zurueck, wenn es
+// vorher an war. Ein Klick auf einen Eintrag stellt die Ueberschrift an den oberen Rand
+// von Editor und Vorschau.
 
 let panel = null;
 let tocList = null;
@@ -29,16 +31,13 @@ function buildPanel() {
   const header = document.createElement('div');
   header.className = 'side-panel-header';
   header.addEventListener('mousedown', (e) => {
-    if (e.target.closest('.unit-controls')) return;
+    if (e.target.closest('.unit-btn')) return;
     beginTocDrag(e);
   });
   const title = document.createElement('span');
-  title.textContent = 'Inhaltsverzeichnis';
+  title.textContent = 'Content';
   header.appendChild(title);
-  header.appendChild(buildUnitControls({
-    onMove: (edge) => setTocEdge(edge),
-    onClose: () => execute('toc:toggle'),
-  }));
+  header.appendChild(buildCloseButton(() => execute('toc:toggle'), 'Content schliessen'));
 
   tocFilter = document.createElement('input');
   tocFilter.type = 'text';
@@ -129,7 +128,7 @@ function renderTocList(headings) {
     li.dataset.line = h.line;
     li.className = 'toc-item';
     li.addEventListener('click', () => {
-      execute('editor:goto-line', h.line);
+      execute('editor:goto-line', h.line, true);
     });
     tocList.appendChild(li);
   }

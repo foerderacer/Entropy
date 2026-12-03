@@ -2010,16 +2010,6 @@ html, body {
 .dock-col-left { border-right: 1px solid var(--border); }
 .dock-col-right { border-left: 1px solid var(--border); }
 
-.dock-row {
-  position: relative;
-  display: none;
-  flex-shrink: 0;
-  min-width: 0;
-  background: var(--bg-secondary);
-}
-.dock-row-top { border-bottom: 1px solid var(--border); }
-.dock-row-bottom { border-top: 1px solid var(--border); }
-
 .dock-unit {
   display: flex;
   flex-direction: column;
@@ -2044,18 +2034,6 @@ html, body {
   background: var(--border);
 }
 .stack-resizer:hover { background: var(--accent); }
-
-.row-resizer {
-  position: absolute;
-  left: 0;
-  right: 0;
-  height: 6px;
-  cursor: row-resize;
-  z-index: 5;
-}
-.row-resizer-top { bottom: -3px; }
-.row-resizer-bottom { top: -3px; }
-.row-resizer:hover { background: var(--accent); opacity: 0.4; }
 
 .dock-col .panel-resizer { z-index: 6; }
 
@@ -2133,7 +2111,6 @@ html, body {
 .area-controls { display: flex; align-items: center; flex-shrink: 0; padding: 0 4px; border-left: 1px solid var(--border); }
 .tab { position: relative; flex-shrink: 0; }
 .tab.selected { background: var(--bg); box-shadow: inset 0 0 0 1px var(--accent); }
-.tab.dirty .tab-label::after { content: ' \25CF'; font-size: 9px; vertical-align: middle; opacity: 0.8; }
 .tab.pinned { padding: 0 6px; gap: 3px; }
 .tab.pinned .tab-label { max-width: 56px; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
 .tab-pin { display: inline-flex; align-items: center; cursor: pointer; opacity: 0.75; }
@@ -2179,3 +2156,87 @@ body.dock-dragging { cursor: grabbing; user-select: none; }
   margin-right: 8px; flex-shrink: 0;
 }
 .popup-menu-item.has-sub { background: none; }
+
+/* =====================================================================
+   Debug-Runde 1 (1.0.4)
+   ===================================================================== */
+
+/* Ziehen: keine Textmarkierung schon beim Druecken (Reiter, Bereich, Content, Notebooks) */
+body.dock-pressing, body.dock-pressing * { user-select: none !important; }
+.side-panel-header { user-select: none; }
+.notebook-file { user-select: none; }
+
+/* Punkt "ungespeichert": eigenes rundes Element, mittig, auch bei angehefteten Reitern */
+.tab-dot {
+  display: none;
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  align-self: center;
+}
+.tab.dirty .tab-dot { display: block; }
+
+/* Content: nur das x in der Kopfzeile */
+.side-panel-header .unit-btn { font-size: 18px; }
+
+/* Cursor im Editor: weiss im dunklen, dunkel im hellen Editor */
+.editor-pane[data-theme="dark"] .cm-editor .cm-cursor,
+.editor-pane[data-theme="dark"] .cm-editor .cm-dropCursor { border-left-color: #ffffff; border-left-width: 2px; }
+.editor-pane[data-theme="light"] .cm-editor .cm-cursor,
+.editor-pane[data-theme="light"] .cm-editor .cm-dropCursor { border-left-color: #1a1a1a; border-left-width: 2px; }
+
+/* Suche (Strg+F): im Farbton des Editors, x oben rechts gut sichtbar */
+.editor-pane .cm-panels {
+  background: var(--bg-secondary);
+  color: var(--fg);
+  border-color: var(--border);
+}
+.editor-pane .cm-panel.cm-search {
+  position: relative;
+  padding: 6px 38px 6px 8px;
+  background: var(--bg-secondary);
+  color: var(--fg);
+}
+.editor-pane .cm-panel.cm-search input,
+.editor-pane .cm-panel.cm-search button,
+.editor-pane .cm-panel.cm-search label { font-size: 12px; color: var(--fg); }
+.editor-pane .cm-panel.cm-search input[type="text"] {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 2px 6px;
+}
+.editor-pane .cm-panel.cm-search button {
+  background: var(--toolbar-bg);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background-image: none;
+  cursor: pointer;
+}
+.editor-pane .cm-panel.cm-search [name="close"] {
+  position: absolute;
+  top: 5px;
+  right: 8px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  line-height: 1;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  opacity: 0.85;
+  cursor: pointer;
+}
+.editor-pane .cm-panel.cm-search [name="close"]:hover { opacity: 1; background: var(--border); }
+
+/* Kopfzeile: hoechstens zwei Zeilen, Rest hinter dem Pfeil am Ende */
+.viewer-bar .bar-more { margin-left: auto; flex-shrink: 0; font-size: 14px; padding: 0 8px; }
+
+/* Fenster mit Auswahl (Beenden, Datei ablegen) */
+.choice-lines { margin: 6px 0 10px 18px; font-size: 13px; max-height: 180px; overflow: auto; }

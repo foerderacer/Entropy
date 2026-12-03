@@ -7,13 +7,17 @@ import {
   orderTabs, selectRange, toggleId, closeTargets, nextActive, groupColor, GROUP_COLORS,
 } from '../logic/tab-model.js';
 import { showMenu } from './popup-menu.js';
-import { trackTab, untrackTab, saveTab, renderBanner } from './file-sync.js';
+import { trackTab, untrackTab, saveTab, renderBanner, dropDraft } from './file-sync.js';
+import { getSetting } from './settings.js';
+import { persistFileZoom } from './zoom.js';
+import { recallZoom } from '../logic/zoom-store.js';
+import { shouldPersistTab, specFromTab } from '../logic/session-model.js';
 
 const PIN_SVG = '<svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" '
   + 'stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4h6l-1 6 3 3H7l3-3z"/><path d="M12 13v7"/></svg>';
 
 const HISTORY_MAX = 50;
-const REFRESH_DELAY = 200; // Tipp-Pause in ms, danach Vorschau, Zaehler und Inhaltsverzeichnis
+const REFRESH_DELAY = 500; // Tipp-Pause in ms, danach Vorschau, Zaehler und Content
 
 let tabCounter = 0;
 let history = [];
@@ -48,7 +52,7 @@ export function createTabStrip(area) {
   area.anchor = null;
 }
 
-/** Vorschau, Zaehler und Inhaltsverzeichnis sofort aktualisieren. */
+/** Vorschau, Zaehler und Content sofort aktualisieren. */
 function refreshNow(area) {
   clearTimeout(area.refreshTimer);
   const tab = activeTabOf(area);
@@ -69,6 +73,7 @@ function emptyArea(area) {
   area.previewPane.innerHTML = '';
   area.anchors = [];
   area.footer?.setContent('');
+  area.applyZoom?.(100);
 }
 
 // ---------- Reiter oeffnen, aktivieren, schliessen ----------
@@ -87,6 +92,7 @@ async function activateTab(areaOrId, id, fromHistory) {
   const current = activeTabOf(area);
   if (current && current !== tab) leaveTab(area, current);
   area.activeTabId = id;
+  area.setZoom(tab.zoom ?? 100, false);
 
   if (isViewerTab(tab)) {
     area.viewer.show(tab);
@@ -108,7 +114,11 @@ async function activateTab(areaOrId, id, fromHistory) {
   emit('entropy:tab-activated', { areaId: area.id, tabId: id });
 }
 
-async function openTab(name, content, meta = {}, areaId) {
+/**
+ * Oeffnet einen Reiter. opts (beim Wiederherstellen des letzten Standes):
+ * { pinned, group, zoom, cursor, scroll, dirty, disk, draftId, conflict }
+ */
+async function openTab(name, content, meta = {}, areaId, opts = {}) {
   const path = meta?.path;
   if (path) {
     const existing = allTabs().find(t => t.meta?.path === path);
@@ -118,18 +128,28 @@ async function openTab(name, content, meta = {}, areaId) {
     }
   }
   const area = (areaId && getArea(areaId)) || getActiveArea();
+  const viewer = isViewerTab({ meta });
   const tab = {
     id: ++tabCounter,
     name,
     content: content ?? '',
     meta: meta || {},
     areaId: area.id,
-    pinned: false,
-    group: null,
-    dirty: false,
+    pinned: !!opts.pinned,
+    group: opts.group ?? null,
+    dirty: !!opts.dirty,
+    conflict: !!opts.conflict,
+    draftId: opts.draftId ?? null,
+    // Neuer Reiter 100 %; je Datei (Pfad) gemerkt. Ohne Pfad immer 100 %.
+    zoom: path ? (opts.zoom ?? recallZoom(getSetting('fileZoom'), path)) : 100,
     // Inhalt, den die Platte beim Oeffnen hatte (Grundlage fuer "von aussen geaendert")
-    disk: path && content != null && !isViewerTab({ meta }) ? content : null,
+    disk: opts.disk !== undefined ? opts.disk : (path && content != null && !viewer ? content : null),
+    scrollTop: opts.scroll ?? 0,
   };
+  if (!viewer && opts.cursor != null) {
+    const state = area.makeEditorState(tab.content);
+    tab.state = state.update({ selection: { anchor: Math.min(opts.cursor, state.doc.length) } }).state;
+  }
   area.tabs.push(tab);
   setOrder(area);
   await activateTab(area, tab.id);
@@ -177,6 +197,7 @@ async function closeTabs(ids) {
       const tab = area.tabs.find(t => t.id === id);
       if (isViewerTab(tab) && has('viewer:close')) await execute('viewer:close', id);
       untrackTab(id);
+      dropDraft(tab);
       area.tabs.splice(area.tabs.findIndex(t => t.id === id), 1);
     }
     area.selection = area.selection.filter(x => !closing.includes(x));
@@ -320,6 +341,12 @@ export function renderTabs(area) {
     label.textContent = tab.name;
     el.appendChild(label);
 
+    // Punkt "ungespeichert": eigenes rundes Element, auch bei schmalen (angehefteten) Reitern sichtbar
+    const dot = document.createElement('span');
+    dot.className = 'tab-dot';
+    dot.title = 'Ungespeichert';
+    el.appendChild(dot);
+
     if (tab.pinned) {
       const pin = document.createElement('span');
       pin.className = 'tab-pin';
@@ -444,7 +471,7 @@ function listAll() {
 }
 
 export function initTabs() {
-  register('tabs:open', async (name, content, meta, areaId) => openTab(name, content, meta, areaId));
+  register('tabs:open', async (name, content, meta, areaId, opts) => openTab(name, content, meta, areaId, opts));
 
   register('tabs:close', async (id) => closeTabs([id]));
 
@@ -462,6 +489,7 @@ export function initTabs() {
       tab.meta.path = path;
       untrackTab(id);
       trackTab(tab);
+      persistFileZoom(tab);
     }
     if (id === area.activeTabId && !isViewerTab(tab)) area.mdHeader.update(tab);
     renderTabs(area);
@@ -501,6 +529,25 @@ export function initTabs() {
     el?.classList.toggle('dirty', e.detail.dirty);
     if (e.detail.tabId === area.activeTabId) area.mdHeader.setDirty(e.detail.dirty);
   });
+}
+
+/** Cursor und Scrollposition eines Reiters (beim aktiven Reiter live, sonst vom letzten Verlassen). */
+function tabViewState(tab) {
+  if (isViewerTab(tab)) return { cursor: null, scroll: null };
+  const area = areaOfTab(tab.id);
+  if (area && area.activeTabId === tab.id && area.view) {
+    return { cursor: area.view.state.selection.main.head, scroll: area.view.scrollDOM.scrollTop };
+  }
+  return { cursor: tab.state?.selection.main.head ?? null, scroll: tab.scrollTop ?? null };
+}
+
+/** Reiter eines Bereichs fuer den gespeicherten Stand: { tabs, active (Index in tabs oder -1) }. */
+export function snapshotTabs(area) {
+  const list = area.tabs.filter(shouldPersistTab);
+  return {
+    tabs: list.map(t => specFromTab(t, tabViewState(t))),
+    active: list.findIndex(t => t.id === area.activeTabId),
+  };
 }
 
 export { activateTab, closeTabs, moveTabs, moveTabsToNewArea, setPinned, getTabText };

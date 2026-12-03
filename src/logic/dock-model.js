@@ -156,3 +156,24 @@ export function setSizesAt(node, path, sizes) {
     children: node.children.map((c, k) => (k === i ? setSizesAt(c, rest, sizes) : c)),
   };
 }
+
+/** Gleiche Anordnung der Bereiche? Die Groessenanteile zaehlen nicht. */
+export function sameStructure(a, b) {
+  if (!a || !b) return a === b;
+  if (a.type !== b.type) return false;
+  if (a.type === 'leaf') return a.id === b.id;
+  if (a.dir !== b.dir || a.children.length !== b.children.length) return false;
+  return a.children.every((c, i) => sameStructure(c, b.children[i]));
+}
+
+/**
+ * Ergibt das Ablegen von id an Platz p1 dieselbe Anordnung wie an Platz p2?
+ * Ein Platz ist { targetId (oder null fuer den Rand des Baums), edge }. id darf neu sein.
+ * Dient dazu, bei gleichem Ergebnis nur einen Vorschlag zu zeigen.
+ */
+export function sameLayout(tree, id, p1, p2) {
+  return sameStructure(
+    moveLeaf(tree, id, p1.targetId ?? null, p1.edge),
+    moveLeaf(tree, id, p2.targetId ?? null, p2.edge),
+  );
+}

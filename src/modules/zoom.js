@@ -1,22 +1,45 @@
 import { register } from '../command-bus.js';
-import { getSetting } from './settings.js';
-import { getActiveArea, areaOfElement, setActiveArea, emit } from './area-registry.js';
+import { getSetting, setSetting } from './settings.js';
+import { getActiveArea, areaOfElement, setActiveArea, activeTabOf, emit } from './area-registry.js';
 import { clampZoom, stepZoom, wheelDirection, zoomFontPx } from '../logic/zoom-model.js';
+import { rememberZoom } from '../logic/zoom-store.js';
 
-// Zoom pro Datei-Bereich. Es zoomt nur der Inhalt der Datei (Text, Vorschau,
-// PDF-Seite, Tabelle); Menues, Leisten und Seitenpanels bleiben gleich gross.
+// Zoom pro Reiter. Es zoomt nur der Inhalt der Datei (Text, Vorschau, PDF-Seite,
+// Tabelle); Menues, Leisten und Seitenpanels bleiben gleich gross. Ein neuer Reiter
+// hat 100 %; der Zoom wird je Datei (Pfad) gemerkt, auch nach einem Neustart.
+// Dateien ohne Pfad haben immer 100 %.
+
+/** Merkt den Zoom einer Datei (100 % loescht den Eintrag). */
+export function persistFileZoom(tab) {
+  const path = tab?.meta?.path;
+  if (!path) return;
+  setSetting('fileZoom', rememberZoom(getSetting('fileZoom'), path, tab.zoom ?? 100));
+}
 
 export function createZoom(area) {
-  area.setZoom = (percent, persist = true) => {
+  // Zeigt den Zoom des aktiven Reiters (Text, Vorschau, Viewer, Fussleiste)
+  area.applyZoom = (percent) => {
     area.zoom = clampZoom(percent);
     const px = zoomFontPx(area.zoom) + 'px';
     area.editorPane.style.fontSize = px;
     area.previewPane.style.fontSize = px;
     area.viewer?.applyZoom?.();
     area.footer?.setZoom(area.zoom);
-    if (persist) emit('entropy:layout-changed');
   };
-  area.setZoom(area.zoom ?? getSetting('zoom') ?? 100, false);
+
+  // Setzt den Zoom eines Reiters (Standard: der aktive Reiter des Bereichs)
+  area.setZoom = (percent, persist = true, tab = activeTabOf(area)) => {
+    const z = clampZoom(percent);
+    if (tab) tab.zoom = z;
+    if (!tab || tab.id === area.activeTabId) area.applyZoom(z);
+    else area.viewer?.applyZoom?.();
+    if (persist) {
+      persistFileZoom(tab);
+      emit('entropy:layout-changed');
+    }
+  };
+  area.zoom = 100;
+  area.applyZoom(100);
 }
 
 function zoomActive(fn) {

@@ -179,3 +179,31 @@ export function decodeDataUri(uri) {
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return { mime: m[1] || 'application/octet-stream', bytes };
 }
+
+// ---------- Pfade fuer Links und Bilder ----------
+
+/** Relativer Pfad von einem Ordner zu einer Datei. Auf anderem Laufwerk: der absolute Pfad. */
+export function relativePath(fromDir, toPath) {
+  const split = (p) => {
+    const n = normalizePath(p);
+    const m = /^([A-Za-z]:\/|\/\/|\/)?(.*)$/.exec(n);
+    return { prefix: m[1] || '', segs: m[2] ? m[2].split('/') : [] };
+  };
+  const from = split(fromDir);
+  const to = split(toPath);
+  if (from.prefix.toLowerCase() !== to.prefix.toLowerCase()) return normalizePath(toPath);
+  let i = 0;
+  while (i < from.segs.length && i < to.segs.length - 1 && from.segs[i] === to.segs[i]) i++;
+  const ups = from.segs.length - i;
+  return '../'.repeat(ups) + to.segs.slice(i).join('/');
+}
+
+/** Zeichen, die ein Markdown-Link-Ziel stoeren, kodieren (Leerzeichen, Klammern, spitze Klammern). */
+export function linkTarget(path) {
+  return String(path).replace(/[ ()<>]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'));
+}
+
+/** Endung einer Bilddatei, die Entropy einfuegen kann. */
+export function isImagePath(path) {
+  return /\.(png|jpe?g|gif|svg|webp|bmp|avif)$/i.test(String(path));
+}

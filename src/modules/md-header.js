@@ -8,6 +8,7 @@ import { MD_MENUS } from '../logic/menus.js';
 import { showMenuAt } from './popup-menu.js';
 import { showOpenWithMenu } from './file-open.js';
 import { getActiveArea } from './area-registry.js';
+import { setupBarOverflow } from './bar-overflow.js';
 
 const SPLIT_RATIOS = [50, 34, 66];
 
@@ -25,22 +26,27 @@ export function createMdHeader(area) {
   header.append(titleEl, el('span', 'viewer-spacer'));
   let activeTab = null;
 
+  const overflow = [];
   for (const group of MD_MENUS) {
     const btn = el('button', 'sheet-btn', group.label + ' ▾');
     btn.addEventListener('mousedown', e => e.preventDefault());
     btn.addEventListener('click', () => showMenuAt(btn, group.items.map(toMenuItem)));
     header.appendChild(btn);
+    overflow.push({ el: btn, menuItem: () => ({ label: group.label, submenu: group.items.map(toMenuItem) }) });
   }
 
-  const openWith = el('button', 'sheet-btn', 'Oeffnen mit ▾');
-  openWith.title = 'In einem anderen Programm oeffnen';
-  openWith.addEventListener('click', () => {
-    const r = openWith.getBoundingClientRect();
+  const showOpenWith = (anchor) => {
+    const r = anchor.getBoundingClientRect();
     const path = activeTab?.meta?.path;
     if (path) showOpenWithMenu(path, r.left, r.bottom + 2);
-    else showMenuAt(openWith, [{ label: 'Datei ist noch nicht gespeichert', disabled: true }]);
-  });
+    else showMenuAt(anchor, [{ label: 'Datei ist noch nicht gespeichert', disabled: true }]);
+  };
+  const openWith = el('button', 'sheet-btn', 'Oeffnen mit ▾');
+  openWith.title = 'In einem anderen Programm oeffnen';
+  openWith.addEventListener('click', () => showOpenWith(openWith));
   header.appendChild(openWith);
+  overflow.push({ el: openWith, menuItem: (anchor) => ({ label: 'Oeffnen mit', action: () => showOpenWith(anchor) }) });
+  const fit = setupBarOverflow(header, overflow);
 
   area.mdHeader = {
     update(tab) {
@@ -48,6 +54,7 @@ export function createMdHeader(area) {
       titleEl.textContent = tab?.name || '';
       titleEl.title = tab?.meta?.path || tab?.name || '';
       titleEl.classList.toggle('dirty', !!tab?.dirty);
+      fit.refresh();
     },
     setDirty(dirty) { titleEl.classList.toggle('dirty', !!dirty); },
   };

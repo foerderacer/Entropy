@@ -4,17 +4,24 @@
 //    (still ohne eigene Aenderungen, sonst Hinweis mit Wahl)
 //  - Speichern ueberschreibt nie eine fremde Aenderung, ohne dass der Nutzer es will
 
-import { register } from '../command-bus.js';
+import { register, execute } from '../command-bus.js';
 import { getSetting } from './settings.js';
 import {
-  getActiveArea, activeTabOf, areaOfTab, findTab, getArea, getTabText, isViewerTab, emit,
+  getActiveArea, activeTabOf, areaOfTab, findTab, allTabs, getArea, getTabText, isViewerTab, emit,
 } from './area-registry.js';
 import { decideExternalChange, canOverwrite } from '../logic/external-change.js';
+import { drafts } from './drafts.js';
+import { newDraftId } from '../logic/draft-store.js';
+import { showMessage } from './dialogs.js';
+import { baseName, extOf } from '../logic/file-types.js';
 
 const isTauri = () => !!window.__TAURI_INTERNALS__;
 
 const timers = new Map();   // tabId -> Timeout (Auto-Speichern)
 const watchers = new Map(); // tabId -> unwatch
+const draftTimers = new Map(); // tabId -> Timeout (Entwurf sichern)
+
+const DRAFT_DELAY = 1000; // ms nach der letzten Eingabe
 
 // ---------- Platte lesen und schreiben ----------
 
@@ -35,7 +42,57 @@ async function writeDisk(path, text) {
 function setDirty(tab, dirty) {
   if (tab.dirty === dirty) return;
   tab.dirty = dirty;
+  if (!dirty) dropDraft(tab);
   emit('entropy:tab-dirty', { tabId: tab.id, dirty });
+}
+
+// ---------- Entwuerfe ----------
+// Ungespeicherte Reiter werden laufend im Hintergrund gesichert. Der Entwurf bleibt nach
+// "Nicht speichern" und nach einem Absturz erhalten und kommt beim naechsten Start wieder.
+
+/** Sichert den aktuellen Text eines ungespeicherten Reiters. */
+export function writeDraft(tab) {
+  if (!tab || isViewerTab(tab) || !tab.dirty) return;
+  const fresh = !tab.draftId;
+  if (fresh) tab.draftId = newDraftId();
+  const ok = drafts.save(tab.draftId, {
+    name: tab.name,
+    path: tab.meta?.path || null,
+    text: getTabText(tab),
+    base: tab.disk ?? null,
+  });
+  if (!ok) console.warn('Entwurf konnte nicht gesichert werden (Speicher voll?)');
+  // Neu angelegt: der gespeicherte Stand der Reiter muss die Kennung kennen
+  if (fresh) emit('entropy:layout-changed');
+}
+
+function scheduleDraft(tab) {
+  clearTimeout(draftTimers.get(tab.id));
+  draftTimers.set(tab.id, setTimeout(() => {
+    draftTimers.delete(tab.id);
+    const t = findTab(tab.id);
+    if (t) writeDraft(t);
+  }, DRAFT_DELAY));
+}
+
+/** Verwirft den Entwurf eines Reiters (gespeichert oder bewusst geschlossen). */
+export function dropDraft(tab) {
+  if (!tab) return;
+  clearTimeout(draftTimers.get(tab.id));
+  draftTimers.delete(tab.id);
+  if (tab.draftId) drafts.remove(tab.draftId);
+  tab.draftId = null;
+}
+
+/** Sichert sofort alle ungespeicherten Reiter (vor dem Beenden). */
+export function flushDrafts() {
+  for (const tab of allTabs()) {
+    if (tab.dirty && !isViewerTab(tab)) {
+      clearTimeout(draftTimers.get(tab.id));
+      draftTimers.delete(tab.id);
+      writeDraft(tab);
+    }
+  }
 }
 
 // ---------- Speichern ----------
@@ -111,6 +168,38 @@ export function untrackTab(tabId) {
   timers.delete(tabId);
 }
 
+/**
+ * Speichert die eigene Fassung als Kopie ("Speichern unter"). Das Original bleibt
+ * unveraendert. Danach zeigt der Reiter die Kopie. Gibt true zurueck, wenn gespeichert wurde.
+ */
+export async function saveCopyAs(tab) {
+  if (!tab || isViewerTab(tab) || !tab.meta?.path || !isTauri()) return false;
+  const text = getTabText(tab);
+  const original = tab.meta.path;
+  const ext = extOf(original);
+  const filters = ext === 'md' || ext === 'markdown'
+    ? [{ name: 'Markdown', extensions: ['md', 'markdown'] }]
+    : (ext ? [{ name: ext.toUpperCase(), extensions: [ext] }] : []);
+  const { save } = await import(/* @vite-ignore */ '@tauri-apps/plugin-dialog');
+  const path = await save({ defaultPath: original.replace(/(\.[^./\\]+)?$/, ' (Kopie)$1'), filters });
+  if (!path) return false;
+  if (path === original) {
+    showMessage('Bitte einen anderen Namen waehlen: Das Original wird nicht ueberschrieben.');
+    return false;
+  }
+  try {
+    await writeDisk(path, text);
+  } catch (err) {
+    showMessage('Speichern fehlgeschlagen: ' + (err?.message || err));
+    return false;
+  }
+  await execute('tabs:rename', tab.id, baseName(path), path);
+  tab.disk = text;
+  setConflict(tab, false);
+  setDirty(tab, getTabText(tab) !== text);
+  return true;
+}
+
 async function onExternalChange(tab) {
   const live = findTab(tab.id);
   if (!live?.meta?.path) return;
@@ -173,11 +262,11 @@ export function renderBanner(area) {
     if (disk != null) applyDiskText(tab, disk);
     else setConflict(tab, false);
   });
-  const keep = document.createElement('button');
-  keep.className = 'sheet-btn';
-  keep.textContent = 'Meine Version behalten';
-  keep.addEventListener('click', () => { saveTab(tab, { force: true }); });
-  el.append(msg, reload, keep);
+  const copy = document.createElement('button');
+  copy.className = 'sheet-btn';
+  copy.textContent = 'Meine Version als Kopie speichern ...';
+  copy.addEventListener('click', () => { saveCopyAs(tab).catch(console.error); });
+  el.append(msg, reload, copy);
   el.style.display = 'flex';
 }
 
@@ -203,8 +292,14 @@ export function initFileSync() {
 
   document.addEventListener('entropy:tab-edited', (e) => {
     const tab = findTab(e.detail.tabId);
-    if (tab && tab.meta?.path) resetTimer(tab);
+    if (!tab) return;
+    if (tab.meta?.path) resetTimer(tab);
+    scheduleDraft(tab);
   });
+
+  // Fenster wird geschlossen oder verliert den Fokus: Entwuerfe nicht verlieren
+  window.addEventListener('pagehide', flushDrafts);
+  window.addEventListener('blur', flushDrafts);
 
   document.addEventListener('entropy:tab-activated', (e) => {
     const area = getArea(e.detail.areaId);

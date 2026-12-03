@@ -4,7 +4,8 @@ import { migrateNotebooks, addEntry, removeEntry, orderedEntries } from '../logi
 import { baseName, dirName, fileIcon, isHiddenEntry, sortEntries, joinPath } from '../logic/file-types.js';
 import { showMenu, showMenuAt } from './popup-menu.js';
 import { showMessage } from './dialogs.js';
-import { setUnit, refreshUnits } from './dock.js';
+import { setUnit, refreshUnits, beginFileDrag, beginNotebooksDrag } from './dock.js';
+import { dockApi } from './area-registry.js';
 
 const isTauri = () => !!window.__TAURI_INTERNALS__;
 
@@ -137,6 +138,11 @@ function showPanel() {
   const header = document.createElement('div');
   header.className = 'side-panel-header';
   header.innerHTML = '<span>Notebooks</span>';
+  // Kopfzeile ziehen: Notebooks an den linken oder rechten Rand (Seite wird gemerkt)
+  header.addEventListener('mousedown', (e) => {
+    if (e.target.closest('button')) return;
+    beginNotebooksDrag(e);
+  });
 
   const headerBtns = document.createElement('div');
   headerBtns.style.display = 'flex';
@@ -294,7 +300,15 @@ function fileRow(path, depth, onRemove) {
     removeBtn.addEventListener('click', (e) => { e.stopPropagation(); onRemove(); });
     row.appendChild(removeBtn);
   }
-  row.addEventListener('click', () => openFile(path));
+  row.addEventListener('click', () => {
+    if (dockApi.consumeDragFlag?.()) return; // Ziehen endete hier: nichts oeffnen
+    openFile(path);
+  });
+  // Datei ziehen: in die Reiterleiste, die Mitte oder an einen Rand eines Bereichs
+  row.addEventListener('mousedown', (e) => {
+    if (e.target.closest('button')) return;
+    beginFileDrag(e, path);
+  });
   row.addEventListener('contextmenu', (e) => {
     e.preventDefault();
     const items = [

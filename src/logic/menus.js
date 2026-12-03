@@ -114,7 +114,7 @@ export const MD_MENUS = [
       { label: 'Zoom -', cmd: 'zoom:out', shortcut: 'Strg+Minus' },
       { label: 'Zoom 100%', cmd: 'zoom:reset', shortcut: 'Strg+0' },
       SEP,
-      { label: 'Inhaltsverzeichnis', cmd: 'toc:toggle', shortcut: 'Strg+Alt+B' },
+      { label: 'Content', cmd: 'toc:toggle', shortcut: 'Strg+Alt+B' },
       { label: 'Dok. hoch', cmd: 'doc:go-up', shortcut: 'Alt+Hoch' },
       { label: 'Dok. runter', cmd: 'doc:go-down', shortcut: 'Alt+Runter' },
     ],

@@ -1,5 +1,9 @@
-import { execute } from '../command-bus.js';
+import { register, execute } from '../command-bus.js';
 import { openImageWizard, openLinkWizard } from './insert-helpers.js';
+import { getArea, activeTabOf, dockApi } from './area-registry.js';
+import { docDir, relativePath, linkTarget, isImagePath, normalizePath } from '../logic/image-paths.js';
+import { baseName } from '../logic/file-types.js';
+import { askDropAction } from './dialogs.js';
 
 export function detectDropType(filename) {
   if (!filename) return null;
@@ -23,7 +27,44 @@ export function extractUrlFromDataTransfer(dt) {
   return null;
 }
 
+/** Verweis auf eine abgelegte Datei: relativ zur Markdown-Datei, ohne Speicherort absolut. */
+export function dropReference(path, docPath) {
+  const dir = docDir(docPath);
+  return linkTarget(dir ? relativePath(dir, path) : normalizePath(path));
+}
+
+/** Zeilen fuer das Einfuegen mehrerer Dateien: Bilder als Bild, sonst als Link. */
+export function dropMarkdownLines(paths, docPath) {
+  return paths.map((p) => {
+    const name = baseName(p);
+    const ref = dropReference(p, docPath);
+    return isImagePath(p) ? `![${name.replace(/\.[^.]+$/, '')}](${ref})` : `[${name}](${ref})`;
+  });
+}
+
+// Datei von aussen auf die Mitte eines Bereichs mit offener Markdown-Datei:
+// "Oeffnen" (neuer Reiter) oder "Einfuegen" (Bild-Assistent bzw. Link mit relativem Pfad;
+// Markdown-Dateien vorlaeufig als Link).
+async function chooseDrop(paths, areaId) {
+  const area = getArea(areaId);
+  if (!area || !paths.length) return;
+  const single = paths.length === 1;
+  const choice = await askDropAction(paths.map(baseName), single && isImagePath(paths[0]) ? 'Bild einfuegen' : 'Einfuegen');
+  if (choice === 'open') {
+    await dockApi.dropPaths?.(paths, area);
+  } else if (choice === 'insert') {
+    const docPath = activeTabOf(area)?.meta?.path;
+    if (single && isImagePath(paths[0])) {
+      openImageWizard({ url: dropReference(paths[0], docPath), alt: baseName(paths[0]).replace(/\.[^.]+$/, '') });
+    } else {
+      await execute('editor:insert-at-cursor', dropMarkdownLines(paths, docPath).join('\n'));
+    }
+  }
+}
+
 export function initDragDrop() {
+  register('drop:choose', async (paths, areaId) => chooseDrop(paths, areaId));
+
   const inTarget = (e) => !!e.target?.closest?.('.editor-pane, .preview-pane');
 
   let overlay = null;

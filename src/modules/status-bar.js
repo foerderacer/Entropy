@@ -3,7 +3,7 @@ import { getActiveArea } from './area-registry.js';
 import { stepZoom } from '../logic/zoom-model.js';
 import { computeStats } from '../logic/stats.js';
 
-// Fussleiste eines Datei-Bereichs: Zoom, Thema, Ansichtsmodus, Inhaltsverzeichnis,
+// Fussleiste eines Datei-Bereichs: Zoom, Thema, Ansichtsmodus, Content,
 // Nummerierung und die Zaehler der Datei. Die Markdown-Teile blendet das
 // Stylesheet bei PDF und Tabellen aus (Klasse foot-md).
 
@@ -40,7 +40,7 @@ export function createFooter(area) {
   const modeBtn = button('sb-split foot-md', 'Geteilt', 'Ansichtsmodus', () => {
     area.setViewMode(area.viewMode === 'split' ? 'editor' : area.viewMode === 'editor' ? 'preview' : 'split');
   });
-  const tocBtn = button('sb-toc foot-md', 'TOC', 'Inhaltsverzeichnis', () => {
+  const tocBtn = button('sb-toc foot-md', 'Content', 'Content ein-/ausblenden', () => {
     if (has('toc:toggle')) execute('toc:toggle');
   });
   const outlineBtn = button('sb-outline foot-md', '1.1', 'Nummerierung', () => {

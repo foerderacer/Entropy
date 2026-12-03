@@ -383,6 +383,18 @@ export function createPreview(area) {
   });
   previewEl.addEventListener('click', handleAnchorClick);
   previewEl.addEventListener('click', handleFileLinkClick);
+  // Linksklick setzt den Cursor im Editor an die Stelle (Zeile des Blocks). Ausnahmen:
+  // Kontrollkaestchen (schalten nur um) und Links; auch nicht bei markiertem Text.
+  previewEl.addEventListener('click', (event) => {
+    if (event.button !== 0 || event.defaultPrevented) return;
+    const t = event.target;
+    if (!t?.closest || t.closest('a') || t.tagName === 'INPUT') return;
+    if (window.getSelection?.()?.toString()) return;
+    const block = t.closest('[data-line-start]');
+    if (!block || !previewEl.contains(block)) return;
+    const line = parseInt(block.getAttribute('data-line-start'), 10);
+    if (Number.isFinite(line)) area.placeCursorAtLine?.(line);
+  });
 
   area.anchors = [];
   area.renderPreview = async (source, tab) => {

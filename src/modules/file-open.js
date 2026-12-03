@@ -11,17 +11,18 @@ const isTauri = () => !!window.__TAURI_INTERNALS__;
 const invoke = (cmd, args) => window.__TAURI_INTERNALS__.invoke(cmd, args);
 
 export function initFileOpen() {
-  register('files:open', async (path) => {
+  // areaId (optional): Datei in diesem Datei-Bereich oeffnen, sonst im aktiven
+  register('files:open', async (path, areaId) => {
     const kind = fileKind(path);
     const name = baseName(path);
     if (isEditorKind(kind)) {
-      if (!isTauri()) return execute('tabs:open', name, '', { path });
+      if (!isTauri()) return execute('tabs:open', name, '', { path }, areaId);
       const { readTextFile } = await import(/* @vite-ignore */ '@tauri-apps/plugin-fs');
       const content = await readTextFile(path);
-      return execute('tabs:open', name, content, { path });
+      return execute('tabs:open', name, content, { path }, areaId);
     }
     if (kind === 'pdf' || kind === 'sheet') {
-      return execute('tabs:open', name, '', { path, viewer: kind });
+      return execute('tabs:open', name, '', { path, viewer: kind }, areaId);
     }
     return execute('files:open-default', path);
   });

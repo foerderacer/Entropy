@@ -45,14 +45,6 @@ function select(opts, value) {
   return s;
 }
 
-function rangeWithValue(min, max, step, value) {
-  const input = el('input', { type: 'range', min: String(min), max: String(max), step: String(step), value: String(value) });
-  const val = el('span', { text: value + '%', cls: 'settings-range-val' });
-  input.addEventListener('input', () => { val.textContent = input.value + '%'; });
-  const wrap = el('div', { cls: 'settings-range-wrap' }, [input, val]);
-  return { wrap, input, val };
-}
-
 function folderPicker(initialValue) {
   const wrap = el('div', { cls: 'settings-path-wrap' });
   const text = el('input', { type: 'text', value: initialValue, cls: 'settings-path-input' });
@@ -123,9 +115,6 @@ async function showSettingsDialog(section) {
   const pmSel = select([['flat', 'Flache Liste'], ['submenu', 'Untermenues']], s.pluginMenuStyle || 'flat');
   form.appendChild(row('Plugin-Menue', pmSel));
 
-  const { wrap: zoomWrap, input: zoomInput } = rangeWithValue(50, 200, 10, s.zoom);
-  form.appendChild(row('Standard-Zoom (neue Bereiche)', zoomWrap));
-
   const asInput = el('input', { type: 'number', min: '10', max: '600', step: '10', value: String(s.autoSaveDelay) });
   form.appendChild(row('Auto-Speichern (Sek.)', asInput));
 
@@ -137,9 +126,9 @@ async function showSettingsDialog(section) {
   wwCheck.checked = s.wordWrap;
   form.appendChild(row('Zeilenumbruch', wwCheck));
 
-  const tocSideOpts = [['right', 'Rechts'], ['left', 'Links'], ['top', 'Oben'], ['bottom', 'Unten']];
-  const tocSideSel = select(tocSideOpts, s.tocSide);
-  form.appendChild(row('TOC-Seite', tocSideSel));
+  const tocSideOpts = [['right', 'Rechts'], ['left', 'Links']];
+  const tocSideSel = select(tocSideOpts, s.tocSide === 'left' ? 'left' : 'right');
+  form.appendChild(row('Content-Seite', tocSideSel));
 
   const nbSideSel = select([['left', 'Links'], ['right', 'Rechts']], s.notebookSide || 'left');
   form.appendChild(row('Notebook-Seite', nbSideSel));
@@ -189,10 +178,6 @@ async function showSettingsDialog(section) {
       await window.__TAURI_INTERNALS__.invoke('display_backend_set_compat', { on: compatCheck.checked }).catch(() => {});
       showMessage('Der Kompatibilitaetsmodus wirkt nach dem Neustart von Entropy.');
     }
-
-    // Standard fuer neue Datei-Bereiche; der Zoom bestehender Bereiche bleibt unveraendert
-    const zoom = parseInt(zoomInput.value, 10);
-    if (zoom >= 50 && zoom <= 200) setSetting('zoom', zoom);
 
     setSetting('autoSaveDelay', parseInt(asInput.value, 10));
     setSetting('lineNumbers', lnCheck.checked);

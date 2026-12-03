@@ -2,11 +2,12 @@ import { EditorView, keymap, lineNumbers, highlightActiveLine, drawSelection } f
 import { EditorState } from '@codemirror/state';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { defaultKeymap, history, historyKeymap, indentWithTab, moveLineUp, moveLineDown, undo, redo } from '@codemirror/commands';
-import { searchKeymap, highlightSelectionMatches, openSearchPanel } from '@codemirror/search';
+import { searchKeymap, highlightSelectionMatches, openSearchPanel, closeSearchPanel, searchPanelOpen } from '@codemirror/search';
 import { syntaxHighlighting, defaultHighlightStyle, bracketMatching } from '@codemirror/language';
 import { register } from '../command-bus.js';
 import { dataUriFold } from './data-uri-fold.js';
 import { getActiveArea } from './area-registry.js';
+import { alignPreviewToLine } from './sync-scroll.js';
 
 // ---------- Editor eines Datei-Bereichs ----------
 
@@ -41,7 +42,9 @@ const extensions = [
   keymap.of([
     ...defaultKeymap,
     ...historyKeymap,
-    ...searchKeymap,
+    // Strg+F schaltet ueber den Befehl search:toggle um (oeffnen und schliessen); der
+    // Editor selbst soll es nicht noch einmal oeffnen.
+    ...searchKeymap.filter(k => k.key !== 'Mod-f'),
     indentWithTab,
     { key: 'Alt-Shift-ArrowUp', run: moveLineUp },
     { key: 'Alt-Shift-ArrowDown', run: moveLineDown },
@@ -62,6 +65,23 @@ export function createEditor(area) {
   area.view = view;
   area.makeEditorState = makeState;
   area.toggleCheckbox = (line) => toggleCheckboxIn(view, line);
+  // Klick in die Vorschau: Cursor an den Anfang der Zeile, Editor bekommt den Fokus.
+  // Es wird nicht gescrollt (die Vorschau bewegt den Editor nicht).
+  area.placeCursorAtLine = (line) => {
+    const doc = view.state.doc;
+    const pos = doc.line(Math.max(1, Math.min(line + 1, doc.lines))).from;
+    // Liegt die Stelle ausserhalb des sichtbaren Editors, wird sie in die Mitte geholt.
+    // Die Vorschau bleibt dabei stehen (sonst springt sie unter dem Mauszeiger weg).
+    const coords = view.coordsAtPos(pos);
+    const box = view.scrollDOM.getBoundingClientRect();
+    const hidden = !coords || coords.top < box.top || coords.bottom > box.bottom;
+    if (hidden) area.holdSyncUntil = Date.now() + 600;
+    view.dispatch({
+      selection: { anchor: pos },
+      effects: hidden ? EditorView.scrollIntoView(pos, { y: 'center' }) : [],
+    });
+    if (view.dom.offsetParent) view.focus();
+  };
   return view;
 }
 
@@ -100,11 +120,23 @@ export function initEditorCommands() {
 
   register('editor:toggle-checkbox', async (line) => toggleCheckboxIn(V(), line));
 
-  register('editor:goto-line', async (line) => {
+  // atTop: die Zeile steht danach am oberen Rand von Editor und Vorschau (Klick im Content)
+  register('editor:goto-line', async (line, atTop = false) => {
+    const area = getActiveArea();
     const view = V();
     const doc = view.state.doc;
     const lineNum = Math.max(1, Math.min(line + 1, doc.lines));
     const lineObj = doc.line(lineNum);
+    if (atTop) {
+      view.dispatch({
+        selection: { anchor: lineObj.from },
+        effects: EditorView.scrollIntoView(lineObj.from, { y: 'start', yMargin: 0 }),
+      });
+      view.focus();
+      // Vorschau gleich mitstellen (sie folgt dem Editor sonst erst nach dessen Scroll-Ereignis)
+      alignPreviewToLine(area, line);
+      return;
+    }
     view.dispatch({ selection: { anchor: lineObj.from }, scrollIntoView: true });
     view.focus();
   });
@@ -133,7 +165,13 @@ export function initEditorCommands() {
 
   register('editor:undo', async () => { const v = V(); undo(v); v.focus(); });
   register('editor:redo', async () => { const v = V(); redo(v); v.focus(); });
-  register('search:toggle', async () => { const v = V(); openSearchPanel(v); v.focus(); });
+  // Strg+F: Suche oeffnen, bei erneutem Druck schliessen
+  register('search:toggle', async () => {
+    const v = V();
+    if (searchPanelOpen(v.state)) { closeSearchPanel(v); v.focus(); return; }
+    openSearchPanel(v);
+    v.focus();
+  });
 
   register('editor:wrap-selection', async (before, after) => {
     const view = V();

@@ -1,24 +1,31 @@
-// Andock-System: ordnet Datei-Bereiche (Baum), Notebooks und Inhaltsverzeichnis an.
+// Andock-System: ordnet Datei-Bereiche (Baum), Notebooks und Content an.
 //
 //   #body
-//     #col-left | #center (#row-top, #area-tree, #row-bottom) | #col-right
+//     #col-left | #center (#area-tree) | #col-right
 //
 // - Datei-Bereiche liegen im Baum #area-tree (dock-model.js), beliebig teilbar.
-// - Notebooks: fester Rand-Bereich, links oder rechts nach Einstellung, ganz aussen.
-// - Inhaltsverzeichnis: an einem der vier Raender. Liegt es am selben Rand wie die
-//   Notebooks, stehen beide untereinander in einer Spalte.
-// - Verschieben per Symbol (Kopfzeile) oder per Maus ziehen (Reiter, Bereich, Verzeichnis).
+// - Notebooks und Content (frueher Inhaltsverzeichnis) liegen nur links oder rechts, ganz
+//   aussen. Am selben Rand stehen sie untereinander: Notebooks oben, Content unten.
+//   Die Seite wird per Ziehen der Kopfzeile oder in den Einstellungen gewaehlt.
+// - Datei-Bereiche verschiebt man per Symbol (Reiterleiste) oder per Maus.
+// - Dateien lassen sich aus dem Notebook und von aussen (Dateimanager) in alle vier
+//   Richtungen ziehen.
+// - Der letzte Stand (alle Reiter, Layout) wird laufend gespeichert und beim Start
+//   wiederhergestellt.
 
 import { execute } from '../command-bus.js';
 import { getSetting, setSetting } from './settings.js';
 import {
-  allAreas, getArea, getActiveArea, setActiveArea, activeTabOf, areaOfTab, isViewerTab, dockApi, emit,
+  allAreas, allTabs, getArea, getActiveArea, setActiveArea, activeTabOf, isViewerTab, dockApi, emit,
 } from './area-registry.js';
 import { buildArea, destroyArea, newAreaId } from './areas.js';
-import { moveTabs, moveTabsToNewArea } from './tabs.js';
+import { moveTabs, moveTabsToNewArea, snapshotTabs } from './tabs.js';
 import {
-  leaf, leaves, removeLeaf, insertAt, insertAtRoot, moveLeaf, isValidTree, setSizesAt,
+  leaf, leaves, removeLeaf, insertAt, insertAtRoot, moveLeaf, setSizesAt, sameLayout,
 } from '../logic/dock-model.js';
+import { normalizeSession, SESSION_VERSION } from '../logic/session-model.js';
+import { fileKind, isEditorKind, baseName } from '../logic/file-types.js';
+import { drafts } from './drafts.js';
 
 const EDGE_TITLES = { left: 'Nach links', right: 'Nach rechts', top: 'Nach oben', bottom: 'Nach unten' };
 const ARROWS = {
@@ -96,6 +103,17 @@ export function buildUnitControls(opts) {
   x.addEventListener('click', (e) => { e.stopPropagation(); opts.onClose?.(); });
   box.appendChild(x);
   return box;
+}
+
+/** Nur das × (Content und Notebooks haben keine Pfeil-Symbole). */
+export function buildCloseButton(onClose, title = 'Schliessen') {
+  const x = el('button', 'unit-btn unit-close');
+  x.type = 'button';
+  x.textContent = '×';
+  x.title = title;
+  x.addEventListener('mousedown', (e) => e.stopPropagation());
+  x.addEventListener('click', (e) => { e.stopPropagation(); onClose?.(); });
+  return x;
 }
 
 function updateAreaControls() {
@@ -187,7 +205,7 @@ function renderTree() {
 
 function createAreaAt(targetId, edge) {
   const active = getActiveArea();
-  const area = buildArea({ zoom: active?.zoom, split: active?.split });
+  const area = buildArea({ split: active?.split });
   tree = targetId && getArea(targetId) && leaves(tree).includes(targetId)
     ? insertAt(tree, targetId, area.id, edge)
     : insertAtRoot(tree, area.id, edge);
@@ -223,14 +241,13 @@ async function closeArea(id) {
   else removeArea(id);
 }
 
-// ---------- Einheiten am Rand (Notebooks, Inhaltsverzeichnis) ----------
+// ---------- Einheiten am Rand (Notebooks, Content) ----------
 
 const colWidth = (side) => clamp(Number(getSetting(side === 'left' ? 'colWidthLeft' : 'colWidthRight')) || 260, 160, 700);
-const rowHeight = (side) => clamp(Number(getSetting(side === 'top' ? 'rowHeightTop' : 'rowHeightBottom')) || 160, 80, 600);
 
+/** Content liegt nur links oder rechts; Altwerte (oben, unten) werden zu rechts. */
 function tocEdge() {
-  const e = getSetting('tocSide');
-  return ['left', 'right', 'top', 'bottom'].includes(e) ? e : 'right';
+  return getSetting('tocSide') === 'left' ? 'left' : 'right';
 }
 
 function notebookSide() {
@@ -244,21 +261,6 @@ function layoutUnits() {
     if (units.notebooks && notebookSide() === side) members.push(['notebooks', units.notebooks]);
     if (units.toc && tocEdge() === side) members.push(['toc', units.toc]);
     fillColumn($(`col-${side}`), side, members);
-  }
-  for (const side of ['top', 'bottom']) {
-    const box = $(`row-${side}`);
-    box.textContent = '';
-    if (units.toc && tocEdge() === side) {
-      box.style.display = 'flex';
-      box.style.height = rowHeight(side) + 'px';
-      const wrap = el('div', 'dock-unit');
-      wrap.appendChild(units.toc);
-      const grip = el('div', `row-resizer row-resizer-${side}`);
-      grip.addEventListener('mousedown', (e) => startRowResize(e, box, side));
-      if (side === 'top') box.append(wrap, grip); else box.append(grip, wrap);
-    } else {
-      box.style.display = 'none';
-    }
   }
   restoreScroll(saved[0]);
   for (const area of allAreas()) area.view?.requestMeasure();
@@ -311,27 +313,6 @@ function startColResize(e, col, side) {
   document.addEventListener('mouseup', onUp);
 }
 
-function startRowResize(e, box, side) {
-  e.preventDefault();
-  document.body.style.cursor = 'row-resize';
-  document.body.style.userSelect = 'none';
-  const onMove = (ev) => {
-    const rect = box.getBoundingClientRect();
-    const h = side === 'top' ? ev.clientY - rect.top : rect.bottom - ev.clientY;
-    box.style.height = clamp(Math.round(h), 80, 600) + 'px';
-  };
-  const onUp = () => {
-    document.removeEventListener('mousemove', onMove);
-    document.removeEventListener('mouseup', onUp);
-    document.body.style.cursor = '';
-    document.body.style.userSelect = '';
-    setSetting(side === 'top' ? 'rowHeightTop' : 'rowHeightBottom', parseInt(box.style.height, 10));
-    for (const a of allAreas()) a.view?.requestMeasure();
-  };
-  document.addEventListener('mousemove', onMove);
-  document.addEventListener('mouseup', onUp);
-}
-
 function startStackResize(e, col) {
   e.preventDefault();
   document.body.style.cursor = 'row-resize';
@@ -355,7 +336,7 @@ function startStackResize(e, col) {
   document.addEventListener('mouseup', onUp);
 }
 
-/** Notebooks oder Inhaltsverzeichnis ein- (Element) oder ausblenden (null). */
+/** Notebooks oder Content ein- (Element) oder ausblenden (null). */
 export function setUnit(name, element) {
   units[name] = element || null;
   layoutUnits();
@@ -367,15 +348,15 @@ export function refreshUnits() {
   layoutUnits();
 }
 
-/** Der Rand, an dem das Inhaltsverzeichnis haengt, hat sich geaendert. */
+/** Die Seite, an der Content haengt (links oder rechts), hat sich geaendert. */
 export function setTocEdge(edge) {
-  if (!['left', 'right', 'top', 'bottom'].includes(edge)) return;
+  if (edge !== 'left' && edge !== 'right') return;
   setSetting('tocSide', edge);
   layoutUnits();
   emit('entropy:unit-visibility', { unit: 'toc', visible: !!units.toc });
 }
 
-// ---------- Knoepfe fuer Notebooks und Inhaltsverzeichnis (Reiterleiste) ----------
+// ---------- Knoepfe fuer Notebooks und Content (Reiterleiste) ----------
 
 const NOTEBOOK_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">'
   + '<path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2h8.4A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" '
@@ -391,7 +372,7 @@ function createToggleButtons() {
   nbBtn.addEventListener('click', () => execute('notebooks:toggle'));
 
   tocBtn = el('button', 'tab-bar-btn');
-  tocBtn.title = 'Inhaltsverzeichnis ein-/ausblenden';
+  tocBtn.title = 'Content ein-/ausblenden';
   tocBtn.innerHTML = TOC_ICON;
   tocBtn.addEventListener('click', () => {
     if (tocBtn.classList.contains('unavailable')) return;
@@ -414,8 +395,8 @@ export function updateToggleButtons() {
   tocBtn.classList.toggle('unavailable', !mdActive);
   tocBtn.classList.toggle('active', !!units.toc && mdActive);
   tocBtn.title = mdActive
-    ? 'Inhaltsverzeichnis ein-/ausblenden'
-    : 'Inhaltsverzeichnis gibt es nur fuer Markdown-Dateien';
+    ? 'Content ein-/ausblenden'
+    : 'Content gibt es nur fuer Markdown-Dateien';
 }
 
 // ---------- Ziehen ----------
@@ -435,14 +416,37 @@ function tabIndexAt(area, x) {
   return tabEls.length;
 }
 
+/** Reiter, Dateien aus dem Notebook und Dateien von aussen werden gleich behandelt. */
+const isTabLike = (payload) => payload.kind === 'tabs' || payload.kind === 'file' || payload.kind === 'external';
+
+/** Welche Kennung bekommt der Bereich, der beim Ablegen entsteht oder wandert? */
+function movingIdOf(payload) {
+  if (payload.kind === 'area') return payload.areaId;
+  if (payload.kind === 'tabs') {
+    const src = getArea(payload.areaId);
+    if (src && payload.tabIds.length === src.tabs.length) return src.id;
+  }
+  return '__neu__';
+}
+
+/** Ablegen am Rand eines Bereichs (aeussere Viertel); sonst null. */
+function areaEdgeAt(area, x, y, payload) {
+  if (payload.kind === 'area' && payload.areaId === area.id) return null;
+  const rect = area.el.getBoundingClientRect();
+  const fx = (x - rect.left) / rect.width;
+  const fy = (y - rect.top) / rect.height;
+  const edge = fx < 0.25 ? 'left' : fx > 0.75 ? 'right' : fy < 0.25 ? 'top' : fy > 0.75 ? 'bottom' : null;
+  return edge ? { type: 'edge', area, edge, rect } : null;
+}
+
 function computeTarget(x, y, payload) {
   const body = $('body').getBoundingClientRect();
 
-  if (payload.kind === 'toc') {
+  // Notebooks und Content: linker oder rechter Rand (stehen dort untereinander)
+  if (payload.kind === 'toc' || payload.kind === 'notebooks') {
     const fx = (x - body.left) / body.width;
-    const fy = (y - body.top) / body.height;
-    const edge = fx < 0.25 ? 'left' : fx > 0.75 ? 'right' : fy < 0.35 ? 'top' : fy > 0.65 ? 'bottom' : null;
-    return edge ? { type: 'toc-edge', edge } : null;
+    const edge = fx < 0.35 ? 'left' : fx > 0.65 ? 'right' : null;
+    return edge ? { type: 'unit-edge', edge } : null;
   }
 
   const treeRect = $('area-tree').getBoundingClientRect();
@@ -456,40 +460,37 @@ function computeTarget(x, y, payload) {
   const bar = area.tabbar.el.getBoundingClientRect();
 
   // Reiterleiste eines Bereichs hat Vorrang (einsortieren)
-  if (payload.kind === 'tabs' && y >= bar.top && y <= bar.bottom) {
+  if (isTabLike(payload) && y >= bar.top && y <= bar.bottom) {
     return { type: 'tabs', area, index: tabIndexAt(area, x), rect: bar };
   }
 
   // Schmale Randstreifen: an den Rand des ganzen Baums andocken (oben ist die Reiterleiste)
   const m = 22;
-  if (allAreas().length > 1 || payload.kind === 'tabs') {
-    if (x - treeRect.left < m) return { type: 'root', edge: 'left' };
-    if (treeRect.right - x < m) return { type: 'root', edge: 'right' };
-    if (treeRect.bottom - y < m) return { type: 'root', edge: 'bottom' };
+  if (allAreas().length > 1 || isTabLike(payload)) {
+    const rootEdge = x - treeRect.left < m ? 'left' : treeRect.right - x < m ? 'right' : treeRect.bottom - y < m ? 'bottom' : null;
+    if (rootEdge) {
+      // Gleiches Ergebnis wie am Rand des Bereichs: nur den Vorschlag am Bereich zeigen
+      if (!(payload.kind === 'area' && payload.areaId === area.id)
+        && sameLayout(tree, movingIdOf(payload), { targetId: area.id, edge: rootEdge }, { targetId: null, edge: rootEdge })) {
+        return { type: 'edge', area, edge: rootEdge, rect };
+      }
+      return { type: 'root', edge: rootEdge };
+    }
   }
 
-  const fx = (x - rect.left) / rect.width;
-  const fy = (y - rect.top) / rect.height;
-  const edge = fx < 0.25 ? 'left' : fx > 0.75 ? 'right' : fy < 0.25 ? 'top' : fy > 0.75 ? 'bottom' : null;
-  if (edge) {
-    if (payload.kind === 'area' && payload.areaId === area.id) return null;
-    return { type: 'edge', area, edge, rect };
-  }
-  if (payload.kind === 'tabs') return { type: 'merge', area, rect };
+  const edgeTarget = areaEdgeAt(area, x, y, payload);
+  if (edgeTarget) return edgeTarget;
+  if (isTabLike(payload)) return { type: 'merge', area, rect };
   return null;
 }
 
 function overlayRect(target) {
-  const body = $('body').getBoundingClientRect();
-  if (target.type === 'toc-edge') {
+  if (target.type === 'unit-edge') {
+    const body = $('body').getBoundingClientRect();
     const w = body.width * 0.3;
-    const h = body.height * 0.3;
-    return {
-      left: { l: body.left, t: body.top, w, h: body.height },
-      right: { l: body.right - w, t: body.top, w, h: body.height },
-      top: { l: body.left, t: body.top, w: body.width, h },
-      bottom: { l: body.left, t: body.bottom - h, w: body.width, h },
-    }[target.edge];
+    return target.edge === 'left'
+      ? { l: body.left, t: body.top, w, h: body.height }
+      : { l: body.right - w, t: body.top, w, h: body.height };
   }
   if (target.type === 'root') {
     const t = $('area-tree').getBoundingClientRect();
@@ -525,51 +526,70 @@ function overlayRect(target) {
   return { l: r.left, t: r.top, w: r.width, h: r.height };
 }
 
+// Vorschau der Zielzone (beim Ziehen mit der Maus und beim Ziehen von aussen)
+let overlayEl = null;
+
+function showOverlay(target) {
+  if (!target) { hideOverlay(); return; }
+  if (!overlayEl) {
+    overlayEl = el('div', 'dock-overlay');
+    document.body.appendChild(overlayEl);
+  }
+  const r = overlayRect(target);
+  overlayEl.style.display = 'block';
+  overlayEl.style.left = r.l + 'px';
+  overlayEl.style.top = r.t + 'px';
+  overlayEl.style.width = r.w + 'px';
+  overlayEl.style.height = r.h + 'px';
+  overlayEl.classList.toggle('dock-overlay-line', target.type === 'tabs');
+}
+
+function hideOverlay() {
+  overlayEl?.remove();
+  overlayEl = null;
+}
+
 function beginDrag(e, payload, label) {
   if (e.button !== 0) return;
+  // Keine Textmarkierung beim Ziehen: schon beim Druecken unterdruecken, bei Ziehbeginn loeschen
+  e.preventDefault();
+  document.body.classList.add('dock-pressing');
   const startX = e.clientX;
   const startY = e.clientY;
   let started = false;
   let ghost = null;
-  let overlay = null;
   let target = null;
 
   const cleanup = () => {
     document.removeEventListener('mousemove', onMove, true);
     document.removeEventListener('mouseup', onUp, true);
     document.removeEventListener('keydown', onKey, true);
-    document.body.classList.remove('dock-dragging');
+    document.body.classList.remove('dock-dragging', 'dock-pressing');
     ghost?.remove();
-    overlay?.remove();
+    hideOverlay();
   };
 
   const onMove = (ev) => {
     if (!started) {
       if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < 6) return;
       started = true;
+      window.getSelection()?.removeAllRanges();
       document.body.classList.add('dock-dragging');
       ghost = el('div', 'dock-ghost', label);
-      overlay = el('div', 'dock-overlay');
-      document.body.append(ghost, overlay);
+      document.body.appendChild(ghost);
     }
     ev.preventDefault();
     ghost.style.left = ev.clientX + 12 + 'px';
     ghost.style.top = ev.clientY + 8 + 'px';
     target = computeTarget(ev.clientX, ev.clientY, payload);
-    if (!target) { overlay.style.display = 'none'; return; }
-    const r = overlayRect(target);
-    overlay.style.display = 'block';
-    overlay.style.left = r.l + 'px';
-    overlay.style.top = r.t + 'px';
-    overlay.style.width = r.w + 'px';
-    overlay.style.height = r.h + 'px';
-    overlay.classList.toggle('dock-overlay-line', target.type === 'tabs');
+    showOverlay(target);
   };
 
   const onUp = async () => {
     const drop = started ? target : null;
+    const wasStarted = started;
     cleanup();
-    if (!started) return;
+    if (!wasStarted) return;
     dragFlag = true;
     setTimeout(() => { dragFlag = false; }, 60);
     if (drop) await applyDrop(payload, drop);
@@ -589,9 +609,17 @@ async function applyDrop(payload, t) {
     setTocEdge(t.edge);
     return;
   }
+  if (payload.kind === 'notebooks') {
+    await execute('notebooks:set-side', t.edge);
+    return;
+  }
   if (payload.kind === 'area') {
     if (t.type === 'edge') moveArea(payload.areaId, t.area.id, t.edge);
     else if (t.type === 'root') moveArea(payload.areaId, null, t.edge);
+    return;
+  }
+  if (payload.kind === 'file' || payload.kind === 'external') {
+    await dropPaths(payload.paths, t);
     return;
   }
   const ids = payload.tabIds;
@@ -601,6 +629,42 @@ async function applyDrop(payload, t) {
   else if (t.type === 'root') await moveTabsToNewArea(ids, null, t.edge);
 }
 
+/**
+ * Oeffnet Dateien an der Zielzone (Reiterleiste, Mitte eines Bereichs oder Rand = neuer Bereich).
+ * Ist eine Datei schon offen, wird ihr Reiter dorthin verschoben.
+ */
+async function dropPaths(paths, t) {
+  const open = (path) => allTabs().find(x => x.meta?.path === path);
+  const usable = paths.filter(p => open(p) || fileKind(p) !== 'external');
+  if (!usable.length) return;
+
+  let area = t.area;
+  let newArea = null;
+  if (t.type === 'edge' || t.type === 'root') {
+    newArea = dockApi.createAreaAt(t.type === 'edge' ? t.area.id : null, t.edge);
+    area = newArea;
+  }
+  let index = t.type === 'tabs' ? t.index : null;
+  let opened = 0;
+  for (const path of usable) {
+    const existing = open(path);
+    let id = null;
+    if (existing) {
+      id = existing.id;
+      await moveTabs([id], area, index ?? undefined);
+    } else {
+      id = await execute('files:open', path, area.id).catch(() => null);
+      if (typeof id === 'number' && index != null) await moveTabs([id], area, index);
+    }
+    if (typeof id === 'number') {
+      opened++;
+      if (index != null) index++;
+    }
+  }
+  if (newArea && !opened && !newArea.tabs.length) removeArea(newArea.id);
+}
+dockApi.dropPaths = (paths, area) => dropPaths(paths, { type: 'merge', area });
+
 /** Reiter ziehen (aus tabs.js). */
 dockApi.beginTabDrag = (e, area, ids) => {
   const tab = area.tabs.find(t => t.id === ids[0]);
@@ -608,9 +672,19 @@ dockApi.beginTabDrag = (e, area, ids) => {
   beginDrag(e, { kind: 'tabs', areaId: area.id, tabIds: ids }, label);
 };
 
-/** Kopfzeile des Inhaltsverzeichnisses ziehen (aus toc.js). */
+/** Datei aus dem Notebook ziehen (aus notebooks.js). */
+export function beginFileDrag(e, path) {
+  beginDrag(e, { kind: 'file', paths: [path] }, baseName(path));
+}
+
+/** Kopfzeile von Content ziehen (aus toc.js). */
 export function beginTocDrag(e) {
-  beginDrag(e, { kind: 'toc' }, 'Inhaltsverzeichnis');
+  beginDrag(e, { kind: 'toc' }, 'Content');
+}
+
+/** Kopfzeile der Notebooks ziehen (aus notebooks.js). */
+export function beginNotebooksDrag(e) {
+  beginDrag(e, { kind: 'notebooks' }, 'Notebooks');
 }
 
 function attachAreaDrag(area) {
@@ -621,46 +695,85 @@ function attachAreaDrag(area) {
   });
 }
 
-// ---------- Speichern und Wiederherstellen ----------
+// ---------- Dateien von aussen (Dateimanager) ----------
+// Tauri faengt Datei-Drops ab; das Fenster bekommt eigene Ereignisse mit Pfaden und Position.
+
+async function initExternalDrop() {
+  if (!window.__TAURI_INTERNALS__) return;
+  try {
+    const { getCurrentWebview } = await import(/* @vite-ignore */ '@tauri-apps/api/webview');
+    let paths = [];
+    const point = (p) => {
+      const k = window.devicePixelRatio || 1;
+      return p.position ? { x: p.position.x / k, y: p.position.y / k } : null;
+    };
+    await getCurrentWebview().onDragDropEvent(async (event) => {
+      const p = event.payload;
+      if (p.type === 'leave') { hideOverlay(); return; }
+      if (p.type === 'enter') paths = p.paths || [];
+      const pt = point(p);
+      if (p.type === 'enter' || p.type === 'over') {
+        showOverlay(pt ? computeTarget(pt.x, pt.y, { kind: 'external', paths }) : null);
+        return;
+      }
+      if (p.type !== 'drop') return;
+      hideOverlay();
+      const dropped = p.paths?.length ? p.paths : paths;
+      paths = [];
+      const t = pt ? computeTarget(pt.x, pt.y, { kind: 'external', paths: dropped }) : null;
+      if (!t || !dropped.length) return;
+      // Mitte eines Bereichs mit offener Markdown-Datei: erst fragen (Oeffnen oder Einfuegen)
+      const tab = t.type === 'merge' ? activeTabOf(t.area) : null;
+      if (tab && !isViewerTab(tab)) {
+        setActiveArea(t.area);
+        await execute('drop:choose', dropped, t.area.id);
+      } else {
+        await dropPaths(dropped, t);
+      }
+    });
+  } catch (err) {
+    console.warn('Ziehen von Dateien von aussen nicht verfuegbar:', err);
+  }
+}
+
+// ---------- Speichern und Wiederherstellen des letzten Standes ----------
 
 function scheduleSave() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(saveLayout, 300);
 }
 
+/** Speichert sofort (beim Beenden). */
+export function saveLayoutNow() {
+  clearTimeout(saveTimer);
+  saveLayout();
+}
+
 function saveLayout() {
-  if (!tree) return;
+  // Solange der letzte Stand noch wiederhergestellt wird, darf er nicht ueberschrieben werden
+  if (!tree || restoring) return;
   const areas = {};
   for (const a of allAreas()) {
-    areas[a.id] = {
-      zoom: a.zoom,
-      viewMode: a.viewMode,
-      split: a.split,
-      pinned: a.tabs.filter(t => t.pinned && t.meta?.path && !t.meta.viewer).map(t => t.meta.path),
-      pinnedViewers: a.tabs.filter(t => t.pinned && t.meta?.path && t.meta.viewer).map(t => t.meta.path),
-    };
+    const { tabs, active } = snapshotTabs(a);
+    areas[a.id] = { viewMode: a.viewMode, split: a.split, active, tabs };
   }
-  setSetting('dockLayout', { v: 1, tree, areas, active: getActiveArea()?.id });
+  setSetting('dockLayout', { v: SESSION_VERSION, tree, areas, active: getActiveArea()?.id });
 }
 
 let restored = null;
+let restoring = false;
 
-/** Baut die Datei-Bereiche aus den Einstellungen (oder einen einzelnen Bereich). */
+/** Baut die Datei-Bereiche aus dem gespeicherten Stand (oder einen einzelnen Bereich). */
 export function initDock() {
-  const saved = getSetting('dockLayout');
-  const valid = saved && saved.v === 1 && isValidTree(saved.tree) && saved.areas && typeof saved.areas === 'object';
-  if (valid) {
-    // Nur Bereiche mit angehefteten Dateien kehren zurueck (plus der erste); offene Reiter nicht.
-    const ids = leaves(saved.tree);
-    const hasPinned = (id) => (saved.areas[id]?.pinned?.length || 0) + (saved.areas[id]?.pinnedViewers?.length || 0) > 0;
-    let kept = saved.tree;
-    ids.forEach((id, i) => { if (i > 0 && !hasPinned(id)) kept = removeLeaf(kept, id); });
-    for (const id of leaves(kept)) {
-      const s = saved.areas[id] || {};
-      buildArea({ id, zoom: s.zoom, viewMode: s.viewMode, split: s.split });
+  const session = normalizeSession(getSetting('dockLayout'));
+  if (session) {
+    for (const id of leaves(session.tree)) {
+      const s = session.areas[id];
+      buildArea({ id, viewMode: s.viewMode, split: s.split });
     }
-    tree = kept;
-    restored = saved;
+    tree = session.tree;
+    restored = session;
+    restoring = true;
   } else {
     const area = buildArea({ id: newAreaId() });
     tree = leaf(area.id);
@@ -682,27 +795,94 @@ export function initDock() {
 
   document.addEventListener('entropy:layout-changed', scheduleSave);
   document.addEventListener('entropy:area-active', () => { updateToggleButtons(); scheduleSave(); });
-  document.addEventListener('entropy:tab-activated', updateToggleButtons);
+  document.addEventListener('entropy:tab-activated', () => { updateToggleButtons(); scheduleSave(); });
+  document.addEventListener('entropy:tab-edited', scheduleSave);
+  document.addEventListener('entropy:tabs-changed', scheduleSave);
   window.addEventListener('resize', () => { for (const a of allAreas()) a.view?.requestMeasure(); });
+  window.addEventListener('blur', saveLayoutNow);
+  window.addEventListener('pagehide', saveLayoutNow);
+  initExternalDrop();
 }
 
-/** Oeffnet die angehefteten Dateien wieder, jeweils im richtigen Bereich. */
-export async function restorePinned() {
-  if (!restored) return;
-  const original = getActiveArea();
-  for (const id of leaves(tree)) {
-    const spec = restored.areas?.[id];
-    const area = getArea(id);
-    if (!spec || !area) continue;
-    setActiveArea(area);
-    for (const path of [...(spec.pinned || []), ...(spec.pinnedViewers || [])]) {
-      try {
-        const tabId = await execute('files:open', path);
-        if (typeof tabId === 'number') await execute('tabs:pin', tabId, true);
-      } catch { /* Datei nicht mehr vorhanden */ }
+/** Oeffnet einen gespeicherten Reiter wieder. Gibt die Reiter-Id zurueck oder null (Datei fehlt). */
+async function restoreTab(spec, area) {
+  const inTauri = !!window.__TAURI_INTERNALS__;
+  const opts = { pinned: spec.pinned, group: spec.group, zoom: spec.zoom, cursor: spec.cursor, scroll: spec.scroll };
+  const draft = spec.draftId ? drafts.load(spec.draftId) : null;
+  try {
+    if (spec.path) {
+      const kind = fileKind(spec.path);
+      const name = baseName(spec.path);
+      if (kind === 'pdf' || kind === 'sheet') {
+        if (!inTauri) return null;
+        const { exists } = await import(/* @vite-ignore */ '@tauri-apps/plugin-fs');
+        if (!(await exists(spec.path))) return null;
+        return await execute('tabs:open', name, '', { path: spec.path, viewer: kind }, area.id, opts);
+      }
+      if (!isEditorKind(kind)) return null;
+      let disk = null;
+      if (inTauri) {
+        const { readTextFile } = await import(/* @vite-ignore */ '@tauri-apps/plugin-fs');
+        disk = await readTextFile(spec.path).catch(() => null);
+      }
+      // Entwurf mit anderem Text als die Platte: ungespeicherte Aenderungen kehren zurueck
+      if (draft && draft.text !== disk) {
+        const known = draft.base ?? disk;
+        return await execute('tabs:open', name, draft.text, { path: spec.path }, area.id, {
+          ...opts, dirty: true, disk: known, draftId: spec.draftId,
+          // Die Datei hat sich seit dem Entwurf von aussen geaendert: gelber Hinweis
+          conflict: disk != null && known != null && disk !== known,
+        });
+      }
+      if (spec.draftId) drafts.remove(spec.draftId);
+      if (disk == null) return null; // Datei fehlt oder ist nicht lesbar
+      return await execute('tabs:open', name, disk, { path: spec.path }, area.id, opts);
     }
+    // Neue, nie gespeicherte Datei: nur als Entwurf
+    if (!draft) return null;
+    return await execute('tabs:open', spec.name || draft.name || 'Unbenannt.md', draft.text, {}, area.id, {
+      ...opts, dirty: true, disk: null, draftId: spec.draftId,
+    });
+  } catch (err) {
+    console.warn('Reiter konnte nicht wiederhergestellt werden:', spec.path || spec.name, err);
+    return null;
   }
-  const wanted = getArea(restored.active) || original;
-  if (wanted) setActiveArea(wanted);
 }
 
+/**
+ * Stellt den letzten Stand wieder her: alle Reiter in ihren Bereichen, Reihenfolge, aktiver
+ * Reiter je Bereich, angeheftet, Gruppen, Zoom, Cursor und Scrollposition. Fehlende Dateien
+ * werden uebersprungen; ungespeicherte Entwuerfe kommen zurueck.
+ */
+export async function restoreSession() {
+  if (!restored) { restoring = false; return; }
+  const session = restored;
+  const original = getActiveArea();
+  try {
+    const activeIds = {};
+    for (const id of leaves(tree)) {
+      const spec = session.areas[id];
+      const area = getArea(id);
+      if (!spec || !area) continue;
+      setActiveArea(area);
+      const ids = [];
+      for (const tabSpec of spec.tabs) ids.push(await restoreTab(tabSpec, area));
+      if (spec.active >= 0 && typeof ids[spec.active] === 'number') activeIds[id] = ids[spec.active];
+      else activeIds[id] = ids.filter(x => typeof x === 'number').pop();
+    }
+    for (const tabId of Object.values(activeIds)) {
+      if (typeof tabId === 'number') await execute('tabs:activate', tabId);
+    }
+    // Bereiche ohne einen wiederhergestellten Reiter entfallen (der letzte bleibt)
+    for (const id of leaves(tree)) {
+      const area = getArea(id);
+      if (area && !area.tabs.length && allAreas().length > 1) removeArea(id);
+    }
+  } finally {
+    restoring = false;
+  }
+  setActiveArea(getArea(session.active) || original || leaves(tree)[0]);
+  // Entwuerfe, die zu keinem Reiter mehr gehoeren, aufraeumen
+  drafts.prune(allTabs().map(t => t.draftId).filter(Boolean));
+  saveLayout();
+}

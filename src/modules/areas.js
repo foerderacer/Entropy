@@ -3,7 +3,6 @@
 // Bereiche an; hier entsteht nur ein einzelner Bereich.
 
 import { register } from '../command-bus.js';
-import { getSetting } from './settings.js';
 import { registerArea, unregisterArea, setActiveArea, getActiveArea, emit } from './area-registry.js';
 import { createEditor } from './editor.js';
 import { createPreview } from './renderer.js';
@@ -34,7 +33,7 @@ function div(cls) {
   return d;
 }
 
-export function buildArea({ id, zoom, viewMode, split } = {}) {
+export function buildArea({ id, viewMode, split } = {}) {
   id = id || newAreaId();
   reserveAreaId(id);
 
@@ -65,7 +64,7 @@ export function buildArea({ id, zoom, viewMode, split } = {}) {
     tabbar: { el: tabbarEl, actions, list, controls },
     banner, header, iconbar, workspace, editorPane, divider, previewPane, viewerPane, foot,
     tabs: [], activeTabId: null, selection: [], anchor: null,
-    zoom: zoom ?? getSetting('zoom') ?? 100,
+    zoom: 100,
     viewMode: viewMode || 'split',
     split,
     viewerShown: false,

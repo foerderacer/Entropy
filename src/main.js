@@ -35,7 +35,8 @@ import { initFileOpen } from './modules/file-open.js';
 import { initViewer } from './modules/viewer.js';
 import { registerMdHeaderCommands } from './modules/md-header.js';
 import { registerViewCommands } from './modules/areas.js';
-import { initDock, restorePinned } from './modules/dock.js';
+import { initDock, restoreSession } from './modules/dock.js';
+import { initExitGuard } from './modules/exit-guard.js';
 import { allTabs } from './modules/area-registry.js';
 import { showMessage } from './modules/dialogs.js';
 
@@ -208,8 +209,9 @@ async function init() {
   });
 
   initToolbar(toolbar);
+  initExitGuard();
 
-  await restorePinned();
+  await restoreSession();
 
   let startupFiles = [];
   if (window.__TAURI_INTERNALS__) {
@@ -237,6 +239,8 @@ async function init() {
 
 /** Einstellungen frueherer Versionen uebernehmen. */
 function migrateOldSettings() {
+  // Content liegt nur links oder rechts (frueher auch oben und unten)
+  if (getSetting('tocSide') !== 'left' && getSetting('tocSide') !== 'right') setSetting('tocSide', 'right');
   if (getSetting('dockLayout')) return;
   const width = Number(getSetting('notebooksWidth'));
   if (width && width !== 260) {

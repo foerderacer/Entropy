@@ -6,15 +6,72 @@ import { extractHeadings } from '../logic/headings.js';
 
 export function initExportPdf() {
   register('export:pdf', async () => {
-    await openPrintWindow(true);
+    await printInPlace(true);
   });
 
   register('file:print', async () => {
-    await openPrintWindow(false);
+    await printInPlace(false);
   });
 }
 
-async function openPrintWindow(includeToc) {
+/**
+ * Setzt ein Stylesheet aus flachen Regeln auf einen Bereich ein: jeder Selektor bekommt
+ * das Praefix scope. Kommentare werden entfernt. (Nur fuer einfache Regeln ohne @-Bloecke.)
+ */
+export function scopeCss(css, scope) {
+  return css
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/(^|\})\s*([^{}@]+)\{/g, (m, brace, selectors) => {
+      const list = selectors.split(',').map(sel => `${scope} ${sel.trim()}`).join(', ');
+      return `${brace}\n${list} {`;
+    });
+}
+
+/**
+ * Gestaltung fuer den Druck im selben Fenster: Auf dem Bildschirm bleibt der Druckbereich
+ * unsichtbar; beim Drucken wird die Oberflaeche ausgeblendet und nur er gezeigt.
+ */
+export function buildInPageCss() {
+  return `
+@page { size: A4; margin: 0; }
+#print-root { display: none; }
+@media print {
+  html, body { display: block !important; height: auto !important; overflow: visible !important;
+    margin: 0 !important; padding: 0 !important; background: #fff !important; }
+  body > *:not(#print-root) { display: none !important; }
+  #print-root { display: block !important; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    font-size: 11pt; color: #24292f; background: #fff; }
+${hljsCss}
+${scopeCss(BOX_CSS, '#print-root')}
+${scopeCss(TYPO_CSS, '#print-root')}
+}
+`;
+}
+
+function removePrintRoot() {
+  document.getElementById('print-root')?.remove();
+  document.getElementById('print-style')?.remove();
+}
+
+function waitForImages(root, timeout = 3000) {
+  const pending = [...root.querySelectorAll('img')].filter(img => !img.complete);
+  if (!pending.length) return Promise.resolve();
+  return Promise.race([
+    Promise.all(pending.map(img => new Promise((resolve) => {
+      img.addEventListener('load', resolve, { once: true });
+      img.addEventListener('error', resolve, { once: true });
+    }))),
+    new Promise(resolve => setTimeout(resolve, timeout)),
+  ]);
+}
+
+/**
+ * Druckt im selben Fenster (ein zweites Fenster oeffnet die Desktop-App nicht): Die
+ * formatierte Seite wird kurz ausgeblendet eingefuegt, das Druckfenster des Systems geht
+ * auf ("Als PDF speichern" gibt es dort), danach wird zurueckgebaut.
+ * includeToc: Export PDF mit Inhaltsverzeichnis, Drucken ohne.
+ */
+async function printInPlace(includeToc) {
   const content = await execute('editor:get-content');
   const tab = await execute('tabs:get-active');
   const title = tab?.name?.replace(/\.md$/i, '') || 'Dokument';
@@ -22,29 +79,39 @@ async function openPrintWindow(includeToc) {
 
   const previewEl = getPreviewElement();
   const bodyHtml = previewEl ? collectPreviewHtml(previewEl) : '';
-
   const headings = extractHeadings(content);
   const tocHtml = includeToc && headings.length > 0 ? buildTocHtml(headings) : '';
 
-  const html = buildPrintDocument(title, filename, bodyHtml, tocHtml);
+  removePrintRoot();
+  const style = document.createElement('style');
+  style.id = 'print-style';
+  style.textContent = buildInPageCss();
+  const root = document.createElement('div');
+  root.id = 'print-root';
+  root.innerHTML = `<header class="print-header"><span>${escapeHtml(title)}</span><span>${escapeHtml(filename)}</span></header>`
+    + '<footer class="print-footer"><span></span><span></span></footer>'
+    + `<main class="print-content">\n${tocHtml}${bodyHtml}\n</main>`;
+  document.head.appendChild(style);
+  document.body.appendChild(root);
 
-  const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const win = window.open(url, '_blank');
+  // Der Dateiname des PDF kommt vom Titel der Seite
+  const oldTitle = document.title;
+  document.title = title;
+  const cleanup = () => {
+    document.title = oldTitle;
+    removePrintRoot();
+  };
+  window.addEventListener('afterprint', cleanup, { once: true });
 
-  if (win) {
-    win.addEventListener('load', () => {
-      // Verzögerung damit Schriften und Stile geladen sind
-      setTimeout(() => {
-        win.print();
-        win.addEventListener('afterprint', () => {
-          win.close();
-          URL.revokeObjectURL(url);
-        });
-      }, 400);
-    });
-  } else {
-    URL.revokeObjectURL(url);
+  try {
+    await waitForImages(root);
+    // Schriften und Stile setzen lassen
+    await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 150)));
+    window.print();
+  } catch (err) {
+    window.removeEventListener('afterprint', cleanup);
+    cleanup();
+    throw err;
   }
 }
 
@@ -96,19 +163,11 @@ function escapeHtml(s) {
     .replace(/"/g, '&quot;');
 }
 
-export function buildPrintDocument(title, filename, bodyHtml, tocHtml) {
-  return `<!DOCTYPE html>
-<html lang="de">
-<head>
-<meta charset="UTF-8">
-<title>${escapeHtml(title)}</title>
-<style>
-${katexCss}
-${hljsCss}
+// ---------- Gestaltung (gemeinsam fuer das eigene Dokument und den Druck im Fenster) ----------
 
-*, *::before, *::after { box-sizing: border-box; }
+const BOX_CSS = `*, *::before, *::after { box-sizing: border-box; }`;
 
-/* Seitenformat */
+const PAGE_CSS = `/* Seitenformat */
 @page {
   size: A4;
   margin: 0;
@@ -128,18 +187,18 @@ ${hljsCss}
     font-size: 9pt;
     color: #666;
   }
-}
+}`;
 
-html, body {
+const BASE_CSS = `html, body {
   margin: 0;
   padding: 0;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
   font-size: 11pt;
   color: #24292f;
   background: #fff;
-}
+}`;
 
-/* Kopfzeile — position:fixed wiederholt sich auf jeder Druckseite */
+const TYPO_CSS = `/* Kopfzeile — position:fixed wiederholt sich auf jeder Druckseite */
 .print-header {
   position: fixed;
   top: 0; left: 0; right: 0;
@@ -276,9 +335,9 @@ input[type="checkbox"] { margin-right: 0.35em; }
 .mermaid svg { max-width: 100%; height: auto; }
 
 /* KaTeX-Anzeige */
-.katex-display { margin: 0.8em 0; overflow-x: auto; }
+.katex-display { margin: 0.8em 0; overflow-x: auto; }`;
 
-@media screen {
+const SCREEN_CSS = `@media screen {
   body {
     max-width: 800px;
     margin: 0 auto;
@@ -286,7 +345,27 @@ input[type="checkbox"] { margin-right: 0.35em; }
   }
   .print-header, .print-footer { display: none; }
   .print-content { margin: 0; padding: 0; }
-}
+}`;
+
+export function buildPrintDocument(title, filename, bodyHtml, tocHtml) {
+  return `<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<title>${escapeHtml(title)}</title>
+<style>
+${katexCss}
+${hljsCss}
+
+${BOX_CSS}
+
+${PAGE_CSS}
+
+${BASE_CSS}
+
+${TYPO_CSS}
+
+${SCREEN_CSS}
 </style>
 </head>
 <body>

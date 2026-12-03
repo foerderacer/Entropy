@@ -11,6 +11,7 @@ export function createSyncScroll(area) {
 
   const run = () => {
     pending = false;
+    if (Date.now() < (area.holdSyncUntil || 0)) return;
     syncArea(area);
   };
 
@@ -49,6 +50,17 @@ export function syncArea(area) {
   } else {
     previewEl.scrollTop = (scroller.scrollTop / scrollHeight) * previewScrollHeight;
   }
+}
+
+/** Stellt die Vorschau sofort so, dass das Element der Zeile am oberen Rand steht. */
+export function alignPreviewToLine(area, line) {
+  const previewEl = area?.previewPane;
+  if (!previewEl || !previewEl.offsetParent) return;
+  const anchor = findAnchor(area.anchors || [], line);
+  if (!anchor?.el?.isConnected) return;
+  const max = Math.max(0, previewEl.scrollHeight - previewEl.clientHeight);
+  const top = anchor.el.getBoundingClientRect().top - previewEl.getBoundingClientRect().top + previewEl.scrollTop;
+  previewEl.scrollTop = Math.min(Math.max(0, top), max);
 }
 
 export function scrollPreviewToLine(line, area = getActiveArea()) {
