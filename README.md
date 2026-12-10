@@ -18,25 +18,28 @@ und Mac: [Kurzanleitung](docs/kurzanleitung.md).
 
 ## Selbst bauen
 
-Voraussetzungen: Node.js 22, Rust (stable) und die
+Entropy Lite ist ab Version 1.0.5 in Rust geschrieben (Oberfläche als
+WebAssembly, Logik und Backend nativ). Voraussetzungen: Rust (stable) mit dem
+Ziel `wasm32-unknown-unknown`, `trunk`, `tauri-cli` und die
 [Tauri-Voraussetzungen](https://v2.tauri.app/start/prerequisites/) des
-jeweiligen Systems.
+jeweiligen Systems. Node.js wird nicht gebraucht.
 
 ```bash
-npm ci
-npm test
-npm run tauri dev      # Entwicklung mit Hot-Reload
-npm run tauri build    # Release-Build
+rustup target add wasm32-unknown-unknown
+cargo install trunk tauri-cli --locked
+cargo test -p entropy-core --features io
+cargo tauri dev        # Entwicklung
+cargo tauri build      # Release-Build
 ```
 
 Ein Release-Build mit Update-Dateien braucht den Signatur-Schlüssel in
-`TAURI_SIGNING_PRIVATE_KEY`. Ohne Schlüssel in `src-tauri/tauri.conf.json`
-den Wert `createUpdaterArtifacts` auf `false` setzen.
+`TAURI_SIGNING_PRIVATE_KEY`. Ohne Schlüssel: Schritt für Schritt in
+[BAUEN-UBUNTU.md](BAUEN-UBUNTU.md).
 
 ## Veröffentlichen
 
-Versionsnummer in `package.json`, `src-tauri/tauri.conf.json` und
-`src-tauri/Cargo.toml` setzen, dann eine Markierung `vX.Y.Z` hochladen.
+Versionsnummer in `Cargo.toml` (`[workspace.package]`) und
+`src-tauri/tauri.conf.json` setzen, dann eine Markierung `vX.Y.Z` hochladen.
 GitHub baut alle drei Systeme und legt einen Entwurf an. Erst das
 Veröffentlichen des Entwurfs gibt das Update frei.
 

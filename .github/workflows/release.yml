@@ -27,15 +27,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Versionsnummer pruefen (Tag = package.json = tauri.conf.json = Cargo.toml)
+      - name: Versionsnummer pruefen (Tag = Cargo.toml (workspace) = tauri.conf.json)
         shell: bash
         run: |
           TAG_VER="${GITHUB_REF_NAME#v}"
-          PKG_VER=$(node -p "require('./package.json').version")
-          CONF_VER=$(node -p "require('./src-tauri/tauri.conf.json').version")
-          CARGO_VER=$(grep -m1 '^version = "' src-tauri/Cargo.toml | sed -E 's/version = "([^"]+)"/\1/')
-          echo "Tag $TAG_VER | package.json $PKG_VER | tauri.conf.json $CONF_VER | Cargo.toml $CARGO_VER"
-          if [ "$TAG_VER" != "$PKG_VER" ] || [ "$TAG_VER" != "$CONF_VER" ] || [ "$TAG_VER" != "$CARGO_VER" ]; then
+          CONF_VER=$(jq -r .version src-tauri/tauri.conf.json)
+          CARGO_VER=$(awk '/^\[workspace.package\]/{f=1;next} /^\[/{f=0} f && /^version *= *"/{gsub(/^version *= *"|"$/,"");print;exit}' Cargo.toml)
+          echo "Tag $TAG_VER | tauri.conf.json $CONF_VER | Cargo.toml (workspace) $CARGO_VER"
+          if [ -z "$CARGO_VER" ] || [ "$TAG_VER" != "$CONF_VER" ] || [ "$TAG_VER" != "$CARGO_VER" ]; then
             echo "::error::Versionsnummern stimmen nicht ueberein."
             exit 1
           fi
@@ -90,22 +89,30 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+          targets: ${{ matrix.platform == 'macos-latest' && 'wasm32-unknown-unknown,aarch64-apple-darwin,x86_64-apple-darwin' || 'wasm32-unknown-unknown' }}
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: "src-tauri -> target"
+          workspaces: ". -> target"
 
-      - uses: actions/setup-node@v4
+      # trunk (WASM-Oberflaeche) und tauri-cli (cargo tauri) einmal bauen, danach aus dem Cache
+      - name: Cache fuer trunk und tauri-cli
+        id: tools-cache
+        uses: actions/cache@v4
         with:
-          node-version: 22
-          cache: npm
+          path: |
+            ~/.cargo/bin/trunk
+            ~/.cargo/bin/trunk.exe
+            ~/.cargo/bin/cargo-tauri
+            ~/.cargo/bin/cargo-tauri.exe
+          key: tools-${{ runner.os }}-${{ runner.arch }}-trunk-tauri-cli-v1
 
-      - name: Abhaengigkeiten
-        run: npm ci
+      - name: trunk und tauri-cli installieren
+        if: steps.tools-cache.outputs.cache-hit != 'true'
+        run: cargo install trunk tauri-cli --locked
 
       - name: Tests
-        run: npm test
+        run: cargo test -p entropy-core --features io
 
       - name: Bauen und hochladen (Windows, macOS)
         if: matrix.platform != 'ubuntu-22.04'
@@ -116,6 +123,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           releaseId: ${{ needs.create-release.outputs.release_id }}
+          tauriScript: cargo tauri
           includeUpdaterJson: false
           args: ${{ matrix.args }}
 
@@ -133,8 +141,8 @@ jobs:
           RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
         run: |
           set -euo pipefail
-          npm run tauri build -- --bundles appimage
-          cd src-tauri/target/release/bundle/appimage
+          cargo tauri build --bundles appimage
+          cd target/release/bundle/appimage
           SRC=$(ls *.AppImage | head -n1)
           ./"$SRC" --appimage-extract > /dev/null
           ls squashfs-root/usr/lib | grep -i wayland || true
@@ -144,7 +152,7 @@ jobs:
           wget -q -O appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x appimagetool
           ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 ./appimagetool squashfs-root "$SRC"
-          npx tauri signer sign -k "$TAURI_SIGNING_PRIVATE_KEY" -p "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" "$SRC"
+          cargo tauri signer sign -k "$TAURI_SIGNING_PRIVATE_KEY" -p "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" "$SRC"
           NAME="${SRC// /.}"
           for f in "$NAME" "$NAME.sig"; do
             [ "$f" = "$NAME" ] && cp "$SRC" "$f" || cp "$SRC.sig" "$f"

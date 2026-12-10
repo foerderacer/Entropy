@@ -1,0 +1,39 @@
+[package]
+name = "entropy-ui"
+description = "Entropy-Oberflaeche in Rust (WASM, DOM ueber web-sys). Entspricht src/modules/* der JS-Fassung 1.0.4."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+entropy-core = { path = "../core" }
+serde.workspace = true
+serde_json.workspace = true
+serde-wasm-bindgen = "0.6"
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+futures = { version = "0.3", default-features = false, features = ["std", "alloc"] }
+
+[dependencies.web-sys]
+version = "0.3"
+features = [
+  "Window", "console", "Document", "Element", "HtmlElement", "Node", "NodeList", "Text", "Comment",
+  "DocumentFragment", "HtmlCollection", "DomTokenList", "CssStyleDeclaration", "DomRect", "DomRectReadOnly",
+  "Event", "EventTarget", "EventInit", "CustomEvent", "CustomEventInit", "MouseEvent", "KeyboardEvent",
+  "WheelEvent", "FocusEvent", "InputEvent", "DragEvent", "DataTransfer", "DataTransferItem", "DataTransferItemList",
+  "ClipboardEvent", "PointerEvent", "UiEvent", "AddEventListenerOptions", "EventListenerOptions",
+  "HtmlInputElement", "HtmlTextAreaElement", "HtmlSelectElement", "HtmlOptionElement", "HtmlButtonElement",
+  "HtmlCanvasElement", "CanvasRenderingContext2d", "HtmlImageElement", "HtmlAnchorElement", "HtmlDivElement",
+  "HtmlSpanElement", "HtmlLabelElement", "HtmlTableElement", "HtmlTableRowElement", "HtmlTableCellElement",
+  "HtmlTableSectionElement", "HtmlIFrameElement", "HtmlStyleElement", "HtmlLinkElement", "HtmlScriptElement",
+  "HtmlDialogElement", "HtmlFormElement", "HtmlOptionsCollection", "HtmlHeadElement", "HtmlBodyElement",
+  "Storage", "Location", "History", "Navigator", "Selection", "Range",
+  "File", "FileList", "Blob", "BlobPropertyBag", "Url", "FileReader", "ScrollIntoViewOptions", "ScrollLogicalPosition",
+  "ScrollBehavior", "ScrollToOptions", "MediaQueryList", "ResizeObserver", "ResizeObserverEntry",
+  "MutationObserver", "MutationObserverInit", "MutationRecord", "IntersectionObserver", "IntersectionObserverEntry",
+  "IntersectionObserverInit", "CssStyleSheet", "StyleSheet", "Performance", "TextEncoder", "TextDecoder",
+  "Headers", "Request", "RequestInit", "Response", "ShadowRoot", "css", "ImageData", "SvgElement", "SvgsvgElement",
+  "VisibilityState", "BeforeUnloadEvent", "HtmlMetaElement", "HtmlPreElement", "HtmlLiElement", "HtmlUListElement",
+  "HtmlOListElement", "FocusOptions", "HtmlTitleElement", "DomStringMap", "DomParser", "SupportedType", "XmlSerializer",
+]

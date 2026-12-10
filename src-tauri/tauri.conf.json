@@ -2,13 +2,13 @@
   "$schema": "https://raw.githubusercontent.com/nicedoc/tauri/v2/crates/tauri-cli/schema.json",
   "productName": "Entropy Lite",
   "mainBinaryName": "entropy-lite",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "identifier": "de.foerderacer.entropylite",
   "build": {
-    "frontendDist": "../dist",
+    "frontendDist": "../crates/app/dist",
     "devUrl": "http://localhost:1421",
-    "beforeDevCommand": "npm run dev",
-    "beforeBuildCommand": "npm run build"
+    "beforeDevCommand": { "script": "trunk serve", "cwd": "../crates/app" },
+    "beforeBuildCommand": { "script": "trunk build --release", "cwd": "../crates/app" }
   },
   "app": {
     "windows": [
@@ -27,7 +27,8 @@
       "capabilities": [
         "default"
       ]
-    }
+    },
+    "withGlobalTauri": true
   },
   "bundle": {
     "active": true,
@@ -83,9 +84,6 @@
   },
   "plugins": {
     "dialog": null,
-    "fs": {
-      "requireLiteralLeadingDot": false
-    },
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDhBNkNCQjhBQzA5REQ2MDUKUldRRjFwM0FpcnRzaWtrSDJ0QTViUHhKVWFOSXRXeDRxcDlUN3ZrVmh6OHZ1ZXlYcExpVUJNWTAK",
       "endpoints": [

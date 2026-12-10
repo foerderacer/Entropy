@@ -1,6 +1,6 @@
 # Entropy.md
 
-> **Typ:** baustein · **Zuordnung:** 03_Entropy / 02_tool · **Stand:** 2026-12-03 · **Autoren:** Lucas Hummel
+> **Typ:** baustein · **Zuordnung:** 03_Entropy / 02_tool · **Stand:** 2026-12-10 · **Autoren:** Lucas Hummel
 >
 > Technische Dokumentation von Entropy Lite (Entropy Core).
 > Beschreibt Aufbau, Verzeichnisstruktur, Bauen, Starten und Benutzen.
@@ -28,9 +28,9 @@
 
 ### 1 Beschreibung
 
-Entropy ist eine Tauri-2-Anwendung mit einem Rust-Backend und einem Web-Frontend. Der Editor basiert auf CodeMirror 6, die Markdown-Vorschau auf markdown-it.
+Entropy ist eine Tauri-2-Anwendung. Ab 1.0.5 sind Oberflaeche und Logik in Rust geschrieben: die Oberflaeche laeuft als WebAssembly im Programmfenster (DOM ueber web-sys), die Logik ist reines Rust und ohne Browser testbar. JavaScript bleibt nur fuer fertige Bibliotheken: CodeMirror 6 (Editor), KaTeX, highlight.js, Mermaid und pdf.js. Bis 1.0.4 war die Oberflaeche in JavaScript geschrieben (Stand unter dem Tag `v1.0.4`).
 
-Die Anwendung zeigt eine geteilte Ansicht: Texteditor links, gerenderte Vorschau rechts. Ein asynchroner Befehls-Bus verbindet Module mit der Werkzeugleiste.
+Die Anwendung zeigt eine geteilte Ansicht: Texteditor links, gerenderte Vorschau rechts. Ein asynchroner Befehls-Bus verbindet Module mit der Werkzeugleiste. Texte, CSS-Klassen, Befehlsnamen, Einstellungs-Schluessel und Dateiformate sind aus 1.0.4 uebernommen; bestehende Einstellungen bleiben erhalten. Abweichungen: [ABWEICHUNGEN.md](ABWEICHUNGEN.md).
 
 ### 2 Inhalte
 
@@ -40,142 +40,55 @@ Die Anwendung zeigt eine geteilte Ansicht: Texteditor links, gerenderte Vorschau
 02_tool/
   README.md               — Ueberblick fuer GitHub
   LICENSE                 — GNU AGPL-3.0
-  docs/                   — kurzanleitung.md (Installation, erster Start), release-notes.md (Text des Release-Entwurfs)
+  ABWEICHUNGEN.md         — Abweichungen von der JavaScript-Fassung 1.0.4
+  BAUEN-UBUNTU.md         — Bauanleitung Schritt fuer Schritt (Ubuntu)
+  Cargo.toml              — Cargo-Arbeitsbereich, Versionsnummer ([workspace.package])
+  docs/                   — kurzanleitung.md, release-notes.md, formula-functions.md (Formelfunktionen), plugins.md (Erweiterungen)
   .github/workflows/release.yml — Bau fuer Linux/Windows/macOS bei Tag vX.Y.Z, Entwurf, latest.json
-  plugins.config.js       — Einbindung von Erweiterungen (ENTROPY_PLUGINS), virtuelles Modul entropy:plugins, Alias @core
-  index.html              — Einstiegspunkt: Menue, Reiterleiste, #main-area mit #doc-column (Markdown-Leiste + Workspace); Seitenpanele sitzen neben #doc-column
-  package.json            — Abhaengigkeiten und Skripte
-  vite.config.js          — Vite-Konfiguration
-  vitest.config.js        — Test-Konfiguration
-  src/
-    main.js               — Initialisierung, alle Module verdrahten, Erweiterungen ueber entropy:plugins starten
-    edition.js            — Fassung (IS_INTERN, UPDATER_ACTIVE) aus __ENTROPY_INTERN__
-    plugins-none.js       — leere Erweiterung (Entropy Lite ohne Erweiterungen)
-    command-bus.js         — Asynchroner Befehls-Bus (Kern)
-    logic/
-      checkbox.js          — Checkbox-Umschaltlogik (rein, testbar)
-      headings.js          — Ueberschriften-Extraktion
-      doc-hierarchy.js     — Eltern/Kinder-Link-Erkennung
-      file-types.js        — Dateiendung → Ansicht (Editor, PDF, Tabelle, extern), Pfadhilfen, Ausblendregeln
-      notebook-model.js    — Notebook-Datenmodell (entries: Datei/Ordner), Umwandlung alter files[]
-      formula.js           — Formel-Engine: Tokenizer, Parser, Auswertung, Bezuege verschieben/anpassen
-      sheet-model.js       — Tabellen-Datenmodell: Adressen, Eingabe/Anzeige, Zeilen/Spalten, Sortieren, Filter, Verbinden
-      menus.js             — Menueaufteilung: GLOBAL_MENUS (oben), MD_MENUS (Markdown-Kopfzeile), isMdOnlyCommand
-      sheet-style.js       — Zellstile: Farbschema-Farben und Toenung, Rahmen pro Seite, Schrift, Ersatzschriften
-    modules/
-      editor.js            — CodeMirror-6-Integration, Wrap/Prefix-Befehle, move-line-Befehle (Alt+Shift+Pfeil)
-      renderer.js          — markdown-it + KaTeX + highlight.js + Fussnoten + Mermaid
-      sync-scroll.js       — Synchrones Scrollen Editor -> Vorschau
-      toolbar.js           — Oberes Menue (nur allgemeine Funktionen aus logic/menus.js) + Menue "Plugins" (registerExtraGroup, flach oder Untermenues) + globale Tastenkuerzel; Markdown-Kuerzel nur bei Markdown-Tab
-      md-header.js         — Markdown-Kopfzeile: Dateiname, Menues aus logic/menus.js (MD_MENUS), Oeffnen mit; view:cycle-split
-      settings.js          — localStorage-Einstellungen (inkl. templateFolder, tocSide, editorZoom, formulaLibrary)
-      theme.js             — Themen pro Bereich: Header (Wurzel), Notebook, Editor, Vorschau (.theme-area)
-      shortcuts.js         — Globale Tastenkuerzel (von toolbar.js genutzt, Erweiterungen pruefen dagegen)
-      zoom.js              — Drei-Ebenen-Zoom: global, Panel (Strg+Shift+Plus/Minus), Einstellungen
-      toc.js               — Inhaltsverzeichnis als Seitenpanel (links/rechts, tocSide-Setting)
-      tabs.js              — Reiter mit Dateiverlauf; Viewer-Tabs (meta.viewer) schalten auf viewer.js um; Reiterleiste = #tab-bar-actions (Notebook-Knopf) + .tab-list
-      file-open.js         — Gemeinsamer Einstieg files:open (Editor, Viewer, Standardprogramm) + Menue "Oeffnen mit ..."
-      viewer.js            — Viewer-Tabs fuer PDF und Tabellen: Leiste, Neu laden, Datei beobachten, Speichern nach Variante A
-      popup-menu.js        — Kleines Popup-Menue (Viewer, Tabellen-Editor, Notebook-Baum)
-      viewers/
-        pdf-viewer.js        — PDF-Reader (pdf.js): Lazy-Rendering, Zoom, Seitensprung, Textebene, Suche
-        sheet-editor.js      — Tabellen-Editor: Raster, Bearbeitungsleiste, Formatierung, Blaetter, Sortieren, Filter, Suchen
-        sheet-io.js          — Laden/Speichern: xlsx (ExcelJS), xls/ods (SheetJS), csv (eigener Parser)
-      doc-hierarchy.js     — Dokument-Hierarchie-Navigation
-      insert-helpers.js    — Schreibhilfen + Link-Wizard (#link-wizard) + Bild-Wizard (#image-wizard) + H1-H6 + format:list + Clipboard-Paste (Bild per Strg+V → Bild-Wizard) (NICHT durch Nutzer geprueft — Wizards)
-      auto-save.js         — Automatisches Speichern; ohne Speicherort kein Schreiben, "ungespeichert" erst nach Erfolg zurueckgesetzt
-      export-html.js       — HTML-Ausgabe
-      export-pdf.js        — PDF-Export und Drucken
-      updater.js           — Selbstaktualisierung: beim Start leise pruefen, Auto-Update an = still installieren, aus = nachfragen; Menue "Updates pruefen"
-      splitter.js          — Verschiebbarer Divider Editor/Preview (15-85%)
-      settings-window.js   — Einstellungs-Dialog (inkl. Vorlagen-Ordner, Tutorial, TOC-Seite, Panel-Zoom)
-      icon-toolbar.js      — Markdown-Leiste (10 Knoepfe), nur bei Markdown sichtbar (viewer.js setzt viewer-hidden)
-      formula-editor.js    — Formel-Editor: 6 Symbol-Kategorien + "Formeln"-Tab (7 Fachgebiete, je 5 Formeln) + Bibliothek-Buttons (NICHT durch Nutzer geprueft — neue Tabs)
-      table-wizard.js      — Tabellen-Wizard mit 10x10-Grid
-      flowchart-wizard.js  — Flowchart-Wizard mit Mermaid-Vorschau
-      gantt-wizard.js      — Gantt-Wizard mit Mermaid-Vorschau
-      footnote-tool.js     — Fussnoten einfuegen und verwalten
-      notebooks.js         — Notebooks-Seitenpanel: Dateien und Ordner, Ordner als Baum, Live-Abgleich ueber fs.watch; Seite (notebookSide), ziehbare Breite (notebooksWidth), Zustand (notebooksVisible), Ordner-Knopf in der Reiterleiste
-      status-bar.js        — Untere Statusleiste: Zoom/Theme/Split/TOC/Outline-Buttons + Statistik (NICHT durch Nutzer geprueft)
-      new-file.js          — Neue Datei (file:new), Neue aus Vorlage mit Template-Picker, Speichern unter (file:save-as, Ordner aus notebookLastFolder)
-      drag-drop.js         — Drag & Drop auf Editor/Vorschau: Bild → Bild-Wizard, .md → neuer Tab, Excel → Event, URL → Link-Wizard (NICHT durch Nutzer geprueft)
-      outline-numbering.js — Automatische Nummerierung: 4 Schemata, Enter/Tab/Backspace, Schema-Dropdown in Icon-Toolbar (NICHT durch Nutzer geprueft)
-      formula-library.js   — Formel-Bibliothek: Speichern/Suchen/Bearbeiten/Export/Import via localStorage (NICHT durch Nutzer geprueft)
-      excel-wizard.js      — Excel-zu-Markdown-Wizard + Auto-Update + Sidecar (.{name}.entropy.json); belegter Bereich statt !ref, Vorschau-/Import-Grenzen
-      context-menu.js      — Rechtsklick-Kontextmenue: Basis-Aktionen + kontextsensitiv (Checkbox/Link/Code/Tabelle) (B 2026-09-22)
-    styles/
-      main.css             — Alle Stile inkl. Wizards, Dialoge, Icon-Leiste, Panels
-  test/                    — Tests (vitest)
-  src-tauri/               — Rust-Backend fuer Tauri 2
-    capabilities/          — Tauri-2-Berechtigungen (inkl. fs:read-all/write-all, watch)
-    icons/                 — App-Icons (PNG, ICO, ICNS), Logo ΔS
+  scripts/build.sh        — Bau mit optionaler Erweiterung (ENTROPY_PLUGINS)
+  crates/
+    core/                 — Reine Logik (Crate entropy-core): Markdown-Renderer (Port von markdown-it), Formel-Engine
+                            mit formulajs-Funktionen, Tabellenmodell, Tabellen-Ein-/Ausgabe (xlsx/xls/ods/csv, Feature "io"),
+                            Dock-/Reiter-/Sitzungsmodell, Wizards, Uhr fuer JETZT/HEUTE (clock.rs); alle Tests hier
+    ui/                   — Oberflaeche (Crate entropy-ui, WASM): ein Modul je Funktion unter src/modules/, Befehls-Bus (bus.rs),
+                            DOM-Hilfen (dom.rs), Backend-Aufrufe (ipc.rs), Einstellungen, styles/main.css, vendor/ (gebuendelte JS-Bibliotheken)
+    app/                  — WASM-Einstieg und index.html fuer trunk
+    plugins-none/         — leere Erweiterung (Entropy Lite ohne Erweiterungen)
+  vendor-src/             — nur zum Neuerzeugen von crates/ui/vendor (npm)
+  src-tauri/              — Backend (Tauri 2)
     src/
-      main.rs              — Einstiegspunkt, Plugins (dialog, fs mit watch, persisted-scope, updater)
-      open_with.rs         — Befehle open_default, list_open_with_apps, open_with_app, open_with_dialog
-      display_backend.rs   — AppImage unter Linux: Wayland statt X11, Wahl pro Version, Kompatibilitaetsmodus
+      main.rs             — Einstiegspunkt, Fenster, Plugins, Uhr/Zeitzone fuer die Formel-Engine
+      fs.rs               — Dateizugriff und -beobachtung (Befehle fs_*)
+      sheets.rs           — Tabellen laden/speichern (sheet_load, sheet_save, excel_read)
+      dialogs.rs, updater.rs, window.rs, open_with.rs, display_backend.rs
 ```
 
 #### 2.2 Bauen und Starten
 
-Voraussetzungen:
-- Node.js (>= 20)
-- Rust (>= 1.70, nur fuer Tauri-Build)
-- Linux-Systempakete (nur fuer Tauri): `build-essential pkg-config libssl-dev libgtk-3-dev libwebkit2gtk-4.1-dev`
-
-##### Erster Start
+Voraussetzungen: Rust (stable) mit Ziel `wasm32-unknown-unknown`, `trunk`, `tauri-cli` und die Tauri-Systempakete. Node.js wird nicht gebraucht. Schritt fuer Schritt: [BAUEN-UBUNTU.md](BAUEN-UBUNTU.md).
 
 ```bash
-cd 02_tool
-npm install
-npm test          # alle Tests laufen lassen (Stand: 758)
+rustup target add wasm32-unknown-unknown
+cargo install trunk tauri-cli --locked
+cargo test -p entropy-core --features io   # Logik-Tests
+cargo tauri dev                            # Entwicklung (Fenster, Oberflaeche ueber trunk)
+cargo tauri build --bundles appimage       # Release-Build (mit Signatur-Schluessel)
 ```
 
-##### Stufe 1 — Browser (empfohlen fuer Entwicklung und Debugging)
+Nur die Oberflaeche im Browser: `cd crates/app && trunk serve` (http://localhost:1421; Dateien, Dialoge und Updates nur eingeschraenkt).
 
-```bash
-npm run dev       # Vite startet auf http://localhost:1421
-```
+##### Veroeffentlichen ueber GitHub
 
-In Claude Code: Server-Eintrag `entropy-dev` aus `.claude/launch.json` starten — die Browser-Pane oeffnet sich automatisch auf Port 1421.
-
-**Vite HMR ist aktiv:** Jede gespeicherte Datei wird sofort im Browser aktualisiert, kein Neustart noetig. Alle Aenderungen an `src/`, `index.html` und `styles/` sind sofort sichtbar.
-
-Zum Debuggen: Browser-DevTools (F12) zeigen Konsole, Netzwerk und Quelltext mit Source-Maps.
-
-Was im Browser *nicht* geht:
-- Datei von Disk oeffnen (faellt auf `<input type="file">` zurueck)
-- Update-Pruefung (zeigt Hinweis-Dialog)
-- Ordner im Notebook, Live-Abgleich, Speichern von Tabellen, "Oeffnen mit ..." (nur Desktop-App)
-
-##### Stufe 2 — Tauri Dev (nur wenn Dateisystem-Features getestet werden)
-
-```bash
-npm run tauri dev
-```
-
-Startet Vite + nativen Tauri-Prozess. Fenster oeffnet sich als Desktop-Anwendung. Alle Tauri-APIs verfuegbar (Datei-Dialoge, Autosave auf Disk). Startet in ~30 Sekunden, kein Neucompile wenn nur Frontend-Dateien geaendert.
-
-##### Stufe 3 — Release-Build (lokal, nur Linux-AppImage)
-
-```bash
-TAURI_SIGNING_PRIVATE_KEY="$(cat <pfad>/entropy-signing)" TAURI_SIGNING_PRIVATE_KEY_PASSWORD="" \
-  npm run tauri build -- --bundles appimage
-```
-
-Ergebnis unter `src-tauri/target/release/bundle/appimage/`: `Entropy Lite_<version>_amd64.AppImage` plus `.sig` (Signatur fuer das Update). Programmname `entropy-lite`, Kennung `de.foerderacer.entropylite`.
-
-##### Stufe 4 — Veroeffentlichen ueber GitHub
-
-1. Versionsnummer in `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` setzen.
+1. Versionsnummer in `Cargo.toml` (`[workspace.package]`) und `src-tauri/tauri.conf.json` setzen.
 2. Markierung `vX.Y.Z` hochladen (`git tag vX.Y.Z && git push origin vX.Y.Z`).
-3. `.github/workflows/release.yml` baut Linux (AppImage), Windows (NSIS, Benutzer-Installation) und macOS (universal, ad-hoc signiert), legt einen **Entwurf** an und erzeugt `latest.json` aus den Signaturen.
-4. Entwurf von Hand veroeffentlichen. Erst dann sehen installierte Programme das Update unter `https://github.com/foerderacer/Entropy/releases/latest/download/latest.json`.
+3. `.github/workflows/release.yml` baut Linux (AppImage), Windows (NSIS) und macOS (universal), legt einen **Entwurf** an und erzeugt `latest.json` aus den Signaturen.
+4. Entwurf von Hand veroeffentlichen. Erst dann sehen installierte Programme das Update.
 
-Geheimnisse im GitHub-Projekt: `TAURI_SIGNING_PRIVATE_KEY` (Inhalt der privaten Schluesseldatei), `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (darf leer sein).
+Geheimnisse im GitHub-Projekt: `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
 
 ##### Erweiterungen
 
-Mit `ENTROPY_PLUGINS=<Ordner>` bindet `plugins.config.js` `<Ordner>/index.js` ein (Export `initPlugins`) und laesst dessen Tests mitlaufen. Erweiterungen erreichen den Kern ueber `@core/...` und docken an `registerExtraGroup` (Menue), `registerSettingsExtension` (Einstellungsfenster) und `registerDefaults` (Standardwerte) an. Ein Bau mit Erweiterungen gilt als interne Fassung: Update-Funktion aus.
+Erweiterungen sind Rust-Crates mit dem Namen `entropy-plugins`, eingebunden beim Bauen mit `ENTROPY_PLUGINS=<Ordner> scripts/build.sh`. Siehe [docs/plugins.md](docs/plugins.md). Erweiterungen der JavaScript-Fassung (bis 1.0.4) sind nicht uebertragen; das Plugin-System wird spaeter ausgebaut.
 
 #### 2.3 Benutzen
 
@@ -186,6 +99,8 @@ Stufe 0 bietet:
 - Werkzeugleiste: Ansichtsmodus (Geteilt / Nur Text / Nur Vorschau), Aufteilung (50/50 / 34/66 / 66/34), Datei oeffnen
 
 ### 3 Historie
+
+- **2026-12-10 · v1.0.5:** Wechsel auf die Rust-Fassung (vorher Prototyp ausserhalb von GitHub): Oberflaeche `crates/ui` (WASM), Logik `crates/core`, Backend `src-tauri`; JavaScript-Quellen und vitest-Tests entfernt (Stand unter Tag `v1.0.4`). Neu gegenueber dem Prototyp: xlsx-Speichern uebernimmt aus der Originaldatei Diagramme, Bilder, Kommentare, bedingte Formatierung, Gueltigkeitsregeln, Links und Farbschema (`sheet_io/xlsx_merge.rs`, Herkunft der Datei in `source.origin`); Farbschema-Farben bleiben Verweise. xls/ods: Spaltenbreiten, Zeilenhoehen, Zahlenformate, bei .ods verbundene Zellen und Datumswerte als Zahl (`sheet_io/layout.rs`); Breiten beim xls-Schreiben mit 7 px je Zeichen wie beim Lesen. JETZT/HEUTE in Ortszeit, auch in der Oberflaeche (`clock.rs`, Anmeldung in `crates/ui/src/lib.rs` und `src-tauri/src/main.rs`); Kalenderrechnung bleibt ohne Zeitzone. 71 Formelfunktionen nachgebaut (Technik, Datenbank, Wertpapiere: `formulajs/engineering.rs`, `database.rs`, `securities.rs`, `units.rs`), gegen formulajs geprueft (607 Vergleichsformeln). 551 Tests.
 
 - **2026-12-03 · v1.0.4:** Datei-Bereiche mit Andock-System (`area-registry.js`, `areas.js`, `dock.js`, `logic/dock-model.js`), Reiter (`tabs.js`, `logic/tab-model.js`), Datei-Abgleich und Entwuerfe (`file-sync.js`, `drafts.js`, `logic/draft-store.js`, `logic/external-change.js`), letzter Stand (`logic/session-model.js`, Einstellung `dockLayout` Version 2), Zoom pro Reiter (`zoom.js`, `logic/zoom-store.js`, Einstellung `fileZoom`), Content (`toc.js`, links oder rechts), Beenden-Abfrage (`exit-guard.js`, Rechte `core:window:allow-destroy`/`allow-close`), Kopfzeile mit hoechstens zwei Zeilen (`bar-overflow.js`, `logic/bar-fit.js`), Drucken im selben Fenster (`export-pdf.js`, `#print-root`). Dateien von aussen ueber `getCurrentWebview().onDragDropEvent`. Der Abschnitt Verzeichnisstruktur oben beschreibt noch den Stand 1.0.3 und ist nicht nachgezogen. 522 Tests.
 - **2026-12-03 · v1.0.3:** Neu `display_backend.rs` (vor GTK-Start in `main.rs`: unter Wayland `GDK_BACKEND=x11` des AppImage-Hooks aufheben; Zustand `testing`/`wayland`/`x11` pro Version in `display-backend.json`, Oberflaeche meldet `display_backend_ready`, Notschalter `display_backend_set_compat`). Menue "Plugins": `buildPluginItems` in `logic/menus.js`, Einstellung `pluginMenuStyle` (`flat`/`submenu`), `toolbar:refresh`. Themen: `headerTheme`, `notebookTheme`, `editorTheme`, `previewTheme` (Standard hell/hell/dunkel/dunkel), Befehl `theme:open-settings` ersetzt `theme:cycle`, globale Einstellung `theme` entfaellt. `file-tree.js` und Strg+J entfernt. Speichern: `file:save` ohne Pfad ruft `file:save-as`; `viewer:save-as` fuer Tabellen und PDF; `auto-save:mark-clean`; Notebook merkt `notebookLastFolder`. Neuer Test `plugin-menu.test.js`, 417 Tests.

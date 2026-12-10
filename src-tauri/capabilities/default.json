@@ -1,36 +1,13 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Standardberechtigungen fuer Entropy",
-  "windows": [
-    "main"
-  ],
+  "description": "Standardberechtigungen fuer Entropy (Dateizugriff und Dialoge laufen ueber eigene Rust-Befehle)",
+  "windows": ["main"],
   "permissions": [
     "core:default",
-    "dialog:allow-open",
-    "dialog:allow-save",
-    "dialog:allow-ask",
-    "dialog:allow-message",
-    "fs:allow-read",
-    "fs:allow-write",
-    "fs:allow-read-dir",
-    "fs:allow-exists",
-    "fs:allow-mkdir",
-    "fs:allow-create",
-    "fs:allow-home-read-recursive",
-    "fs:allow-home-write-recursive",
-    "fs:allow-document-read-recursive",
-    "fs:allow-document-write-recursive",
-    "updater:allow-check",
-    "updater:allow-download-and-install",
-    "fs:read-all",
-    "fs:write-all",
-    "fs:allow-watch",
-    "fs:allow-unwatch",
-    "fs:allow-stat",
-    "fs:allow-remove",
-    "fs:allow-rename",
     "core:window:allow-destroy",
-    "core:window:allow-close"
+    "core:window:allow-close",
+    "dialog:default",
+    "updater:default"
   ]
 }

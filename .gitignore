@@ -1,7 +1,8 @@
-node_modules/
+target/
 dist/
-src-tauri/target/
-src-tauri/gen/schemas/
+vendor-src/node_modules/
+.cargo/
+.Cargo.lock.bak
 .claude/
 *.log
 .DS_Store

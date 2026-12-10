@@ -1,0 +1,11 @@
+[package]
+name = "entropy-plugins"
+description = "Leere Erweiterung: Entropy Lite ohne Plugins (entspricht src/plugins-none.js)."
+version = "0.0.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+publish = false
+
+# Absichtlich ohne Workspace-Vererbung und nicht Mitglied des Workspaces (siehe Cargo.toml im
+# Wurzelordner, "exclude" und "[patch.crates-io]"): ENTROPY_PLUGINS ersetzt dieses Crate.
+[dependencies]

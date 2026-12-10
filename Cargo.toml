@@ -1,0 +1,31 @@
+[workspace]
+resolver = "2"
+members = ["crates/core", "crates/ui", "crates/app", "src-tauri"]
+# Standard-Erweiterung: nicht Mitglied, sondern nur ueber [patch] eingebunden (siehe docs/plugins.md)
+exclude = ["crates/plugins-none"]
+default-members = ["crates/core", "src-tauri"]
+
+[workspace.package]
+version = "1.0.5"
+edition = "2021"
+license = "AGPL-3.0-only"
+authors = ["Lucas Hummel"]
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+strip = true
+
+# WASM-Oberflaeche: klein und schnell
+[profile.release.package.entropy-app]
+opt-level = "s"
+
+# Erweiterungen: crates/app haengt von `entropy-plugins = "*"` ab; dieses Crate wird hier auf die leere
+# Erweiterung gelegt. scripts/build.sh ersetzt den Pfad bei ENTROPY_PLUGINS=<Ordner> (docs/plugins.md).
+[patch.crates-io]
+entropy-plugins = { path = "crates/plugins-none" }
