@@ -1,0 +1,8 @@
+# GitHub-Sprachstatistik: mitgelieferte Fremdbibliotheken (CodeMirror, KaTeX, highlight.js,
+# Mermaid, pdf.js) und ihr Buendel-Skript zaehlen nicht als eigener Code.
+crates/ui/vendor/** linguist-vendored
+vendor-src/** linguist-vendored
+# Vergleichswerte und Testdateien
+crates/core/src/formula/testdata/** linguist-generated
+crates/core/src/sheet_io/testdata/** binary
+src-tauri/gen/** linguist-generated
